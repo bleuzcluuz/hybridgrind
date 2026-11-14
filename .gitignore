@@ -1,0 +1,31 @@
+.DS_Store
+node_modules
+/build
+/dist
+/.svelte-kit
+/package
+.env
+.env.*
+!.env.example
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+src-tauri/certs/*.jks
+.idea/
+secrets
+frontend.tar.gz
+frontend.tar.gz.sig
+src-tauri/gen/apple/
+src-tauri/gen/schemas/
+/.build
+
+# exe-manager build output and runtime data (manager.exe/child.exe + instance state)
+/windows-exe
+
+# Rust build artifacts
+target/
+src-tauri/target/
+
+# iOS build artifacts
+*.ipa
+Payload/
+unsigned.xcconfig

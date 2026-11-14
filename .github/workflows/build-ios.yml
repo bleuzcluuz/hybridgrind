@@ -1,0 +1,133 @@
+name: Build Unsigned iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    env:
+      TOOLCHAINS: com.apple.dt.toolchain.XcodeDefault
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Install dependencies
+        run: |
+          brew install xcodegen || true
+          bun install
+
+      - name: Build frontend assets
+        run: |
+          bun run build
+
+      - name: Initialize iOS project if needed
+        run: |
+          if [ ! -d "src-tauri/gen/apple" ]; then
+            echo "src-tauri/gen/apple not found, initializing iOS project..."
+            bun run tauri ios init --ci || bun run tauri ios init
+          else
+            echo "src-tauri/gen/apple already exists."
+          fi
+
+      - name: Create unsigned xcconfig
+        run: |
+          cat << 'EOF' > unsigned.xcconfig
+          CODE_SIGN_IDENTITY = ""
+          CODE_SIGNING_REQUIRED = NO
+          CODE_SIGNING_ALLOWED = NO
+          EOF
+          cat unsigned.xcconfig
+
+      - name: Build iOS App with Tauri
+        run: |
+          export XCODE_XCCONFIG_FILE="$(pwd)/unsigned.xcconfig"
+          echo "Building iOS with Tauri (tolerating export-step signing complaints)..."
+          bun run tauri ios build --export-method debugging || bun run tauri ios build || true
+
+      - name: Package unsigned IPA
+        run: |
+          echo "Locating built .app bundle..."
+          APP_PATH=$(find ~/Library/Developer/Xcode/Archives ~/Library/Developer/Xcode/DerivedData src-tauri/gen/apple -type d -name "*.app" 2>/dev/null | grep -E '/(release|Release|debug|Debug)-iphoneos/|Products/Applications' | head -n 1 || true)
+
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            APP_PATH=$(find ~/Library/Developer/Xcode/Archives ~/Library/Developer/Xcode/DerivedData src-tauri/gen/apple -type d -name "*.app" 2>/dev/null | grep -v "Index" | head -n 1 || true)
+          fi
+
+          # Fallback: if tauri ios build stopped before producing the .app bundle, invoke xcodebuild with unsigned flags
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "No .app bundle found yet. Invoking xcodebuild directly with unsigned xcconfig..."
+            IOS_PROJECT_DIR="src-tauri/gen/apple"
+            WORKSPACE_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcworkspace' | head -n 1 || true)
+            XCODEPROJ_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcodeproj' | head -n 1 || true)
+
+            if [ -n "$WORKSPACE_PATH" ]; then
+              PROJECT_ARGS=(-workspace "$WORKSPACE_PATH")
+            elif [ -n "$XCODEPROJ_PATH" ]; then
+              PROJECT_ARGS=(-project "$XCODEPROJ_PATH")
+            fi
+
+            SCHEME=$(xcodebuild "${PROJECT_ARGS[@]}" -list \
+              | awk '/Schemes:/ {flag=1; next} flag && NF {gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print}')
+
+            IOS_SCHEME=$(printf '%s\n' "$SCHEME" | grep -Ei '(^|_|-)ios$|_iOS$|iOS' | head -n 1 || true)
+            if [ -n "$IOS_SCHEME" ]; then
+              SCHEME="$IOS_SCHEME"
+            else
+              SCHEME=$(printf '%s\n' "$SCHEME" | head -n 1)
+            fi
+
+            echo "Building with scheme: $SCHEME"
+            DERIVED_DATA_PATH="$RUNNER_TEMP/ios-derived"
+            xcodebuild "${PROJECT_ARGS[@]}" \
+              -scheme "$SCHEME" \
+              -configuration release \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath "$DERIVED_DATA_PATH" \
+              -xcconfig "$(pwd)/unsigned.xcconfig" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY='' \
+              build || true
+
+            APP_PATH=$(find "$DERIVED_DATA_PATH" -type d -name '*.app' 2>/dev/null | head -n 1 || true)
+          fi
+
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "Error: Could not locate built .app bundle!"
+            find ~/Library/Developer/Xcode src-tauri/gen/apple -maxdepth 6 || true
+            exit 1
+          fi
+
+          echo "Found app bundle at: $APP_PATH"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry HybridGrind-unsigned.ipa Payload
+          ls -lh HybridGrind-unsigned.ipa
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HybridGrind-unsigned.ipa
+          path: HybridGrind-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error

@@ -1,0 +1,19 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "ios-features",
+	"description": "Capabilities specific to iOS (ios-photos plugin is only compiled in for iOS)",
+	"platforms": ["iOS"],
+	"windows": ["main"],
+	"permissions": [
+		"ios-photos:default",
+		"ios-app-disguise:default",
+		{
+			"identifier": "fs:allow-mkdir",
+			"allow": [{ "path": "$DOCUMENT/FreeGrind" }]
+		},
+		{
+			"identifier": "fs:allow-write-file",
+			"allow": [{ "path": "$DOCUMENT/FreeGrind/**" }]
+		}
+	]
+}

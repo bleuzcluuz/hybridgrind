@@ -1,0 +1,61 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "default",
+	"description": "Capability for the main window",
+	"windows": ["main"],
+	"permissions": [
+		"core:default",
+		"opener:default",
+		{
+			"identifier": "opener:allow-open-url",
+			"allow": [
+				{ "url": "geo:*" },
+				{ "url": "https://www.google.com/maps/*" }
+			]
+		},
+		"notification:default",
+		"fs:default",
+		{
+			"identifier": "fs:allow-exists",
+			"allow": [
+				{
+					"path": "$APPDATA/preferences.json"
+				}
+			]
+		},
+		{
+			"identifier": "fs:allow-app-read",
+			"allow": [
+				{
+					"path": "$APPDATA/preferences.json"
+				}
+			]
+		},
+		{
+			"identifier": "fs:allow-app-write",
+			"allow": [
+				{
+					"path": "$APPDATA/preferences.json"
+				}
+			]
+		},
+		"fs:allow-appcache-write-recursive",
+		"fs:allow-appcache-read-recursive",
+		"geolocation:allow-check-permissions",
+		"geolocation:allow-request-permissions",
+		"geolocation:allow-get-current-position",
+		{
+			"identifier": "http:default",
+			"allow": [
+				{ "url": "https://*.cloudfront.net/*" },
+				{ "url": "https://cdns.grindr.com/*" }
+			]
+		},
+		"sql:default",
+		"sql:allow-load",
+		"sql:allow-execute",
+		"sql:allow-select",
+		"sql:allow-close",
+		"os:default"
+	]
+}

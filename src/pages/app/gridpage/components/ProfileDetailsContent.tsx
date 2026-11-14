@@ -1,0 +1,951 @@
+import {
+	ArrowDown,
+	ArrowLeftRight,
+	ArrowUp,
+	ArrowUpDown,
+	Calendar,
+	ChevronsDown,
+	ChevronsUp,
+	Compass,
+	ExternalLink,
+	Flame,
+	Globe,
+	Hash,
+	Heart,
+	Home,
+	MapPin,
+	MessageCircle,
+	MessageSquare,
+	type LucideIcon,
+	Plane,
+	Ruler,
+	Scale,
+	Search,
+	Shield,
+	ShieldCheck,
+	Sparkles,
+	Syringe,
+	User,
+} from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "react-hot-toast";
+import type { ProfileDetail } from "../../GridPage.types";
+import type { TravelPlan } from "../../../../types/travel";
+import {
+	formatDistance,
+	formatEnumArray,
+	formatEnumValue,
+	formatHeightCm,
+	formatTimeAgo,
+	formatWeightKg,
+	shouldHideField,
+} from "../utils";
+import { reverseGeocodeCityDistrictForGeohash } from "../geocoding";
+import { getProfileImageUrl, getThumbImageUrl } from "../../../../utils/media";
+import { resolveAvatarSrc } from "../../../../services/avatarStore";
+import { ProfileImage } from "../../../../components/ui/profile-image";
+import { RightNowIcon } from "../../../../components/icons/RightNowIcon";
+import freegrindLogo from "../../../../images/freegrind-logo.webp";
+import { TapSelector } from "./TapSelector";
+import type { ChatContactIndexRecord } from "../../../../types/chat-contact-index";
+import { formatRelativeTime } from "../../../../utils/relativeTime";
+import { usePreferences } from "../../../../contexts/PreferencesContext";
+import { formatTravelDateRange } from "../utils";
+import { decodeGeohash } from "../../../../utils/geohash";
+import { appLog } from "../../../../utils/logger";
+import { isIos } from "../../../../services/saveMedia";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+type LabelMap = Record<number, string>;
+
+function TravelPlanRow({
+	plan,
+	t,
+	isDesktopLike,
+}: {
+	plan: TravelPlan;
+	t: ReturnType<typeof useTranslation>["t"];
+	isDesktopLike: boolean;
+}) {
+	const [location, setLocation] = useState<string | null>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		void reverseGeocodeCityDistrictForGeohash(plan.geohash).then((label) => {
+			if (!cancelled) {
+				setLocation(label);
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [plan.geohash]);
+
+	const handleOpenMaps = () => {
+		const decoded = decodeGeohash(plan.geohash);
+		const lat = (decoded.lat[0] + decoded.lat[1]) / 2;
+		const lon = (decoded.lon[0] + decoded.lon[1]) / 2;
+		const url = isDesktopLike
+			? `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`
+			: isIos()
+			? `https://maps.apple.com/?ll=${lat},${lon}&q=${lat},${lon}`
+			: `geo:${lat},${lon}?q=${lat},${lon}`;
+		openUrl(url).catch((error) => {
+			appLog.error("Failed to open map URL", error);
+			window.open(url, "_blank");
+		});
+	};
+
+	return (
+		<button
+			type="button"
+			onClick={handleOpenMaps}
+			className="flex w-full items-start gap-2.5 text-left transition hover:opacity-80"
+		>
+			<Plane className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+			<div className="min-w-0">
+				<p className="text-sm text-[var(--text)]">
+					{location ?? t("profile_details.travel_resolving_location")}
+				</p>
+				<p className="text-xs text-[var(--text-muted)]">
+					{formatTravelDateRange(plan.startDate, plan.endDate)}
+				</p>
+				{plan.notes?.trim() && (
+					<p className="mt-1 text-sm italic text-[var(--text-muted)]">{plan.notes.trim()}</p>
+				)}
+			</div>
+		</button>
+	);
+}
+
+type ProfileDetailsContentProps = {
+	activeProfile: ProfileDetail;
+	activeProfilePhotoHashes: string[];
+	isDesktopLike: boolean;
+	showMobileCarousel: boolean;
+	mobileCarouselRef: RefObject<HTMLDivElement | null>;
+	mobileCarouselPhotoIndex: number;
+	onPhotoIndexChange?: (index: number) => void;
+	openPhotoViewer: (index: number) => void;
+	activeProfileName: string;
+	estimatedCreatedAt: string;
+	travelPlans?: TravelPlan[];
+	profileStatusLabel: string;
+	profileStatusLevel: "online" | "recent" | "offline";
+	ownTags?: string[];
+	profileDistance: number | null;
+	chatContactStatus: ChatContactIndexRecord | null;
+	messageProfileId: string | null;
+	usesFreegrind: boolean;
+	onMessageProfile?: (profileId: string) => void;
+	onTapProfile?: (profileId: string, tapId?: number) => void;
+	onTagClick?: (tag: string) => void;
+	isTapDisabled: boolean;
+	isTapBlocked: boolean;
+	isTapActive: boolean;
+	tapId: number;
+	tapButtonClassName: string;
+	hasTagsContent: boolean;
+	hasAboutContent: boolean;
+	hasExpectationsFields: boolean;
+	hasHealthFields: boolean;
+	hasStatsFields: boolean;
+	hasSocialFields: boolean;
+	formattedActiveGenders: string;
+	formattedActivePronouns: string;
+	lookingForLabels: LabelMap;
+	meetAtLabels: LabelMap;
+	nsfwLabels: LabelMap;
+	tribeLabels: LabelMap;
+	hivStatusLabels: LabelMap;
+	sexualHealthLabels: LabelMap;
+	vaccineLabels: LabelMap;
+	sexualPositionLabels: LabelMap;
+	bodyTypeLabels: LabelMap;
+	ethnicityLabels: LabelMap;
+	relationshipStatusLabels: LabelMap;
+	extraTopSection?: ReactNode;
+	hidePicturesSection?: boolean;
+	onDragDeltaChange?: (delta: number) => void;
+	isChatLinkedProfile?: boolean;
+};
+
+export function ProfileDetailsContent({
+	activeProfile,
+	activeProfilePhotoHashes,
+	isDesktopLike,
+	showMobileCarousel,
+	mobileCarouselRef,
+	mobileCarouselPhotoIndex,
+	onPhotoIndexChange,
+	openPhotoViewer,
+	activeProfileName,
+	estimatedCreatedAt,
+	travelPlans,
+	profileStatusLabel,
+	profileStatusLevel,
+	ownTags = [],
+	profileDistance,
+	chatContactStatus,
+	messageProfileId,
+	usesFreegrind,
+	onMessageProfile,
+	onTapProfile,
+	onTagClick,
+	isTapDisabled,
+	isTapBlocked,
+	isTapActive,
+	tapId,
+	tapButtonClassName,
+	hasTagsContent,
+	hasAboutContent,
+	hasExpectationsFields,
+	hasHealthFields,
+	hasStatsFields,
+	hasSocialFields,
+	formattedActiveGenders,
+	formattedActivePronouns,
+	lookingForLabels,
+	meetAtLabels,
+	nsfwLabels,
+	tribeLabels,
+	hivStatusLabels,
+	sexualHealthLabels,
+	vaccineLabels,
+	sexualPositionLabels,
+	bodyTypeLabels,
+	ethnicityLabels,
+	relationshipStatusLabels,
+	extraTopSection,
+	hidePicturesSection = false,
+	onDragDeltaChange,
+	isChatLinkedProfile = false,
+}: ProfileDetailsContentProps) {
+	const { t } = useTranslation();
+	// Only chat partners get their photos locally cached (see avatarStore.ts) —
+	// ordinary Grid/Browse viewing stays uncached to avoid storing every photo
+	// of every profile a user swipes past.
+	const photoSrc = (hash: string, size: "1024x1024" | "320x320") => {
+		const url = size === "1024x1024" ? getProfileImageUrl(hash, size) : getThumbImageUrl(hash, size);
+		return resolveAvatarSrc(hash, url, { cache: isChatLinkedProfile, sourceUrl: url }) ?? url;
+	};
+	const { unitsPreset } = usePreferences();
+	const hasChatHistory = Boolean(chatContactStatus?.hasChatted) || (chatContactStatus?.unreadCount ?? 0) > 0;
+	const lastMessageLabel = formatRelativeTime(chatContactStatus?.lastMessageTimestamp ?? null);
+	const visibleTravelPlans = useMemo(
+		() => (travelPlans ?? []).filter((plan) => plan.showOnProfile && plan.endDate >= Date.now()),
+		[travelPlans],
+	);
+	const hasTravelPlans = visibleTravelPlans.length > 0;
+	const rightNowTextTrimmed = activeProfile.rightNowText?.trim();
+	// rightNowText disappears from the live profile response once the person
+	// goes offline, but rightNowPosted (the post's own timestamp) stays put
+	// as long as the post itself hasn't expired — that's the actual signal
+	// for "does this profile currently have an active Right Now", independent
+	// of online/offline status.
+	const hasRightNow =
+		typeof activeProfile.rightNowPosted === "number" &&
+		Number.isFinite(activeProfile.rightNowPosted) &&
+		activeProfile.rightNowPosted > 0;
+	// The detail block below (header + text box) needs actual text to show —
+	// unlike the compact badge next to the name, which only needs an active
+	// post (rightNowPosted) and would otherwise render an empty box.
+	const hasRightNowDetail = hasRightNow && Boolean(rightNowTextTrimmed);
+	const isRightNowHosting = activeProfile.rightNow === "HOSTING";
+
+	const renderPhotoCreatedBadge = (_hash: string) => null;
+
+	const [dragDelta, setDragDelta] = useState(0);
+	const [tapBurst, setTapBurst] = useState<{ key: number; emoji: string } | null>(null);
+	const isDraggingRef = useRef(false);
+
+	const handleTapWithBurst = (profileId: string, tapIdArg?: number) => {
+		const id = tapIdArg ?? 1;
+		const emojis: Record<number, string> = { 0: "👋", 1: "🔥", 2: "😈" };
+		setTapBurst({ key: Date.now(), emoji: emojis[id] ?? "🔥" });
+		onTapProfile?.(profileId, id);
+	};
+	const lastDeltaRef = useRef(0);
+	const currentIndexRef = useRef(mobileCarouselPhotoIndex);
+	currentIndexRef.current = mobileCarouselPhotoIndex;
+	const onPhotoIndexChangeRef = useRef(onPhotoIndexChange);
+	onPhotoIndexChangeRef.current = onPhotoIndexChange;
+
+	useEffect(() => {
+		setDragDelta(0);
+	}, [activeProfile?.profileId]);
+
+	useEffect(() => {
+		const el = mobileCarouselRef.current;
+		if (!el || !showMobileCarousel || isDesktopLike) return;
+
+		let startY = 0, startX = 0;
+		let decided = false, navigating = false;
+
+		const onStart = (e: TouchEvent) => {
+			startY = e.touches[0].clientY;
+			startX = e.touches[0].clientX;
+			decided = false;
+			navigating = false;
+			isDraggingRef.current = false;
+			lastDeltaRef.current = 0;
+		};
+
+		const onMove = (e: TouchEvent) => {
+			const dy = e.touches[0].clientY - startY;
+			const dx = e.touches[0].clientX - startX;
+
+			if (!decided) {
+				if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+				decided = true;
+				if (Math.abs(dx) >= Math.abs(dy)) return; // horizontal swipe → ignore
+				const idx = currentIndexRef.current;
+				const total = activeProfilePhotoHashes.length;
+				// only take over when not at a boundary
+				if ((dy < 0 && idx < total - 1) || (dy > 0 && idx > 0)) {
+					navigating = true;
+					isDraggingRef.current = true;
+					e.preventDefault();
+				}
+				// at boundary: fall through, page scrolls normally
+			}
+
+			if (!navigating) return;
+			e.preventDefault();
+			lastDeltaRef.current = dy;
+			setDragDelta(dy);
+			onDragDeltaChange?.(dy);
+		};
+
+		const onEnd = () => {
+			isDraggingRef.current = false;
+			if (!navigating) return;
+			navigating = false;
+			const dy = lastDeltaRef.current;
+			const idx = currentIndexRef.current;
+			const total = activeProfilePhotoHashes.length;
+			if (dy < -60 && idx < total - 1) {
+				onPhotoIndexChangeRef.current?.(idx + 1);
+			} else if (dy > 60 && idx > 0) {
+				onPhotoIndexChangeRef.current?.(idx - 1);
+			}
+			lastDeltaRef.current = 0;
+			setDragDelta(0);
+			onDragDeltaChange?.(0);
+		};
+
+		el.addEventListener('touchstart', onStart, { passive: true });
+		el.addEventListener('touchmove', onMove, { passive: false });
+		el.addEventListener('touchend', onEnd, { passive: true });
+		return () => {
+			el.removeEventListener('touchstart', onStart);
+			el.removeEventListener('touchmove', onMove);
+			el.removeEventListener('touchend', onEnd);
+		};
+	}, [activeProfilePhotoHashes.length, showMobileCarousel, isDesktopLike]);
+
+	const positionIconMap: Record<number, LucideIcon> = {
+		1: ArrowUp,        // Top
+		2: ArrowDown,      // Bottom
+		3: ArrowUpDown,    // Versatile
+		4: ChevronsDown,   // Vers Bottom
+		5: ChevronsUp,     // Vers Top
+		6: ArrowLeftRight, // Side
+	};
+	const PositionIcon = activeProfile?.sexualPosition != null
+		? (positionIconMap[activeProfile.sexualPosition] ?? Compass)
+		: null;
+
+
+	return (
+		<div className="grid gap-8 @container">
+			{tapBurst && (
+				<div key={tapBurst.key} className="pointer-events-none fixed inset-0 z-50 overflow-hidden" aria-hidden>
+					<span className="absolute left-1/2 top-1/2 text-7xl animate-tap-burst">
+						{tapBurst.emoji}
+					</span>
+				</div>
+			)}
+			{!hidePicturesSection && (activeProfilePhotoHashes.length > 0 || !isDesktopLike) && (
+			<div>
+				{activeProfilePhotoHashes.length > 0 ? (
+					<>
+						{showMobileCarousel && !isDesktopLike ? (
+							<>
+								<div className="relative sm:hidden -mx-[var(--app-px)]">
+									<div
+										ref={mobileCarouselRef}
+										className="relative h-[min(78dvh,calc(100vw*1.55))] overflow-hidden"
+									>
+										{activeProfilePhotoHashes.map((hash, index) => (
+											<div
+												key={hash}
+												style={{
+													transform: `translateY(calc(${(index - mobileCarouselPhotoIndex) * 100}% + ${dragDelta}px))`,
+													transition: isDraggingRef.current ? 'none' : 'transform 300ms ease-out',
+												}}
+												className="absolute inset-0"
+											>
+												<button
+													type="button"
+													onClick={() => openPhotoViewer(index)}
+													className="absolute inset-0 z-10"
+													aria-label={t("profile_details.open_photo", { index: index + 1 })}
+												/>
+												<img
+													src={photoSrc(hash, "1024x1024")}
+													alt={t("profile_details.photo_alt", { name: activeProfileName })}
+													className="h-full w-full object-cover"
+												/>
+												{renderPhotoCreatedBadge(hash)}
+											</div>
+										))}
+										<div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-36 bg-gradient-to-b from-black/65 to-transparent" />
+									</div>
+									{activeProfilePhotoHashes.length > 1 && (
+										<div className="absolute right-3 inset-y-0 z-20 flex flex-col items-center justify-center">
+											<div className="flex flex-col items-center gap-1.5 rounded-full bg-black/30 px-[5px] py-[10px] backdrop-blur-sm">
+												{activeProfilePhotoHashes.map((hash, index) => (
+													<button
+														key={`${hash}-dot`}
+														type="button"
+														onClick={() => onPhotoIndexChange?.(index)}
+														className="flex items-center justify-center p-1.5 -m-1.5"
+														aria-label={t("profile_details.open_photo", { index: index + 1 })}
+													>
+														<span
+															className={`w-1.5 rounded-full transition-[height,background-color] duration-300 ease-out ${index === mobileCarouselPhotoIndex ? "h-3 bg-white" : "h-1.5 bg-white/40"}`}
+														/>
+													</button>
+												))}
+											</div>
+										</div>
+									)}
+								</div>
+
+								<div className="hidden grid-cols-3 gap-2 sm:grid sm:grid-cols-4 @3xl:grid-cols-6">
+									{activeProfilePhotoHashes.map((hash, index) => (
+										<button
+											type="button"
+											key={hash}
+											onClick={() => openPhotoViewer(index)}
+											className="overflow-hidden rounded-xl border border-[var(--border)]"
+											aria-label={t("profile_details.open_photo", { index: index + 1 })}
+										>
+											<div className="relative">
+												<img
+													src={photoSrc(hash, "320x320")}
+													alt={t("profile_details.photo_alt", { name: activeProfileName })}
+													className="aspect-square w-full object-cover"
+												/>
+												{renderPhotoCreatedBadge(hash)}
+											</div>
+										</button>
+									))}
+								</div>
+							</>
+						) : (
+							<div className="grid grid-cols-3 gap-2 sm:grid-cols-4 @3xl:grid-cols-6">
+								{activeProfilePhotoHashes.map((hash, index) => (
+									<button
+										type="button"
+										key={hash}
+										onClick={() => openPhotoViewer(index)}
+										className="overflow-hidden rounded-xl border border-[var(--border)]"
+										aria-label={t("profile_details.open_photo", { index: index + 1 })}
+									>
+										<div className="relative">
+											<img
+												src={photoSrc(hash, "320x320")}
+												alt={t("profile_details.photo_alt", { name: activeProfileName })}
+												className="aspect-square w-full object-cover"
+											/>
+											{renderPhotoCreatedBadge(hash)}
+										</div>
+									</button>
+								))}
+							</div>
+						)}
+					</>
+				) : (
+					<>
+						{showMobileCarousel && !isDesktopLike ? (
+							<div className="relative sm:hidden -mx-[var(--app-px)]">
+								<div className="relative h-[min(78dvh,calc(100vw*1.55))] overflow-hidden">
+									<ProfileImage
+										alt={t("profile_details.default_profile")}
+										className="h-full w-full object-cover"
+									/>
+								</div>
+						</div>
+						) : null}
+						{!isDesktopLike && (
+							<div className={`${showMobileCarousel ? "hidden sm:block" : ""} overflow-hidden rounded-xl border border-[var(--border)]`}>
+								<ProfileImage
+									alt={t("profile_details.default_profile")}
+									className="aspect-square w-full object-cover"
+								/>
+							</div>
+						)}
+					</>
+				)}
+			</div>
+			)}
+
+			<div className="px-3">
+				<div className="flex items-start justify-between gap-3">
+					<div className="min-w-0 flex-1">
+						<h2 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">
+							{activeProfileName}
+							{activeProfile.age && Number.isFinite(activeProfile.age) && (
+								<span className="ml-2 text-xl font-normal text-[var(--text-muted)] sm:text-2xl">
+									{activeProfile.age}
+								</span>
+							)}
+						</h2>
+						<div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--text-muted)]">
+							{profileStatusLabel && (
+								<span className="flex items-center gap-1.5">
+									<span className={`h-2 w-2 rounded-full ${
+										profileStatusLevel === "online" ? "bg-emerald-400"
+										: "bg-[var(--text-muted)]/40"
+									}`} />
+									{profileStatusLabel}
+								</span>
+							)}
+							{hasRightNow && (
+								<span className="flex items-center gap-1 font-semibold" style={{ color: "var(--right-now)" }}>
+									{isRightNowHosting ? (
+										<>
+											<Home className="h-3.5 w-3.5" />
+											{t("right_now.hosting")}
+										</>
+									) : (
+										<>
+											<RightNowIcon className="h-3.5 w-3.5" />
+											{t("profile_details.right_now")}
+										</>
+									)}
+								</span>
+							)}
+							{profileDistance !== undefined && profileDistance !== null && (
+								<span className="flex items-center gap-1">
+									<MapPin className="h-3.5 w-3.5" />
+									{formatDistance(profileDistance, t, unitsPreset)}
+								</span>
+							)}
+							{activeProfile.isNew && (
+								<span className="flex items-center gap-1 font-semibold text-[var(--accent)]">
+									<Sparkles className="h-3.5 w-3.5" />
+									{t("profile_details.recently_joined")}
+								</span>
+							)}
+							{usesFreegrind && (
+								<span className="flex items-center gap-1 font-semibold" style={{ color: "#FF8C00" }}>
+									<img src={freegrindLogo} alt="" className="h-3.5 w-3.5 object-contain" />
+									{t("profile_details.uses_free_grind")}
+								</span>
+							)}
+						</div>
+						{(PositionIcon != null && !shouldHideField(formatEnumValue(activeProfile.sexualPosition, sexualPositionLabels)) || !shouldHideField(formatHeightCm(activeProfile.height, t, unitsPreset)) || !shouldHideField(formatWeightKg(activeProfile.weight, t, unitsPreset)) || !shouldHideField(formatEnumValue(activeProfile.bodyType, bodyTypeLabels, t))) && (
+							<div className="mt-1 flex items-center gap-x-3 text-sm text-[var(--text-muted)]">
+								{PositionIcon != null && !shouldHideField(formatEnumValue(activeProfile.sexualPosition, sexualPositionLabels)) && (
+									<span className="flex items-center gap-1">
+										<PositionIcon className="h-3.5 w-3.5 -translate-x-px" />
+										{formatEnumValue(activeProfile.sexualPosition, sexualPositionLabels, t)}
+									</span>
+								)}
+								{!shouldHideField(formatHeightCm(activeProfile.height, t, unitsPreset)) && (
+									<span className="flex items-center gap-1">
+										<Ruler className="h-3.5 w-3.5" />
+										{formatHeightCm(activeProfile.height, t, unitsPreset)}
+									</span>
+								)}
+								{!shouldHideField(formatWeightKg(activeProfile.weight, t, unitsPreset)) && (
+									<span className="flex items-center gap-1">
+										<Scale className="h-3.5 w-3.5" />
+										{formatWeightKg(activeProfile.weight, t, unitsPreset)}
+									</span>
+								)}
+								{!shouldHideField(formatEnumValue(activeProfile.bodyType, bodyTypeLabels, t)) && (
+									<span className="flex items-center gap-1">
+										<User className="h-3.5 w-3.5" />
+										{formatEnumValue(activeProfile.bodyType, bodyTypeLabels, t)}
+									</span>
+								)}
+							</div>
+						)}
+					</div>
+				</div>
+				{hasChatHistory && (
+					<div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--text-muted)]">
+						<span className="flex items-center gap-1">
+							<MessageCircle className="h-3 w-3" />
+							{lastMessageLabel
+								? t("profile_details.last_message", { time: lastMessageLabel })
+								: t("profile_details.chatted_before")
+							}
+						</span>
+					</div>
+				)}
+				{isDesktopLike && messageProfileId && onMessageProfile ? (
+					<div className="mt-3 flex items-center justify-center gap-4 py-1">
+						<button
+							type="button"
+							onClick={() => onMessageProfile(messageProfileId)}
+							className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] shadow transition hover:bg-[var(--surface)]"
+							aria-label={t("profile_details.message")}
+						>
+							<MessageCircle className="h-5 w-5" />
+						</button>
+						<TapSelector
+							profileId={messageProfileId}
+							onTapProfile={handleTapWithBurst}
+							isTapDisabled={isTapDisabled}
+							isTapBlocked={isTapBlocked}
+							isTapActive={isTapActive}
+							tapId={tapId}
+							tapButtonClassName={tapButtonClassName}
+						/>
+					</div>
+				) : null}
+			</div>
+
+			{extraTopSection}
+
+			{(hasTagsContent || hasAboutContent || hasExpectationsFields || hasHealthFields || hasRightNowDetail || hasStatsFields || hasSocialFields || hasTravelPlans) && (
+			<div className="grid gap-8 px-3">
+				{(hasTagsContent || hasAboutContent || hasRightNowDetail || hasExpectationsFields || hasHealthFields) && (
+				<div className="grid gap-8">
+					{hasRightNowDetail && (
+						<div>
+							<p
+								className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.1em]"
+								style={{ color: "var(--right-now)" }}
+							>
+								{t("profile_details.right_now")}
+							</p>
+							<div
+								className="rounded-xl px-4 py-3"
+								style={{
+									backgroundColor: "color-mix(in srgb, var(--right-now), transparent 88%)",
+									border: "1px solid color-mix(in srgb, var(--right-now), transparent 70%)",
+								}}
+							>
+								<p className="whitespace-pre-wrap text-base leading-relaxed text-[var(--text)] select-text">{rightNowTextTrimmed}</p>
+							</div>
+						</div>
+					)}
+
+					{hasTagsContent && (
+						<div>
+							<p className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+								{t("profile_details.tags")}
+							</p>
+							<div className="flex flex-wrap gap-2">
+								{activeProfile.profileTags.map((tag) => {
+									const isMatch = ownTags.some(
+										(own) => own.toLowerCase() === tag.toLowerCase(),
+									);
+									return (
+										<button
+											key={tag}
+											type="button"
+											onClick={() => onTagClick?.(tag)}
+											className={`rounded-full border px-3 py-1.5 text-sm transition-opacity ${
+												onTagClick ? "cursor-pointer hover:opacity-80" : ""
+											} ${
+												isMatch
+												? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold"
+												: "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]"
+											}`}
+										>
+											{tag}
+										</button>
+									);
+								})}
+							</div>
+						</div>
+					)}
+
+					{hasAboutContent && (
+						<div>
+							<p className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+								{t("profile_details.about")}
+							</p>
+							<div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+								<p className="whitespace-pre-wrap text-base leading-relaxed text-[var(--text)] select-text">
+									{activeProfile.aboutMe?.trim()}
+								</p>
+							</div>
+						</div>
+					)}
+
+					{hasExpectationsFields && (
+						<div>
+							<p className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+								{t("profile_details.expectations")}
+							</p>
+							<div className="space-y-2.5">
+								{!shouldHideField(formatEnumArray(activeProfile.lookingFor, lookingForLabels)) && (
+									<div className="flex items-start gap-2.5">
+										<Search className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.looking_for")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatEnumArray(activeProfile.lookingFor, lookingForLabels, t)}</span>
+										</p>
+									</div>
+								)}
+								{!shouldHideField(formatEnumArray(activeProfile.meetAt, meetAtLabels, t)) && (
+									<div className="flex items-start gap-2.5">
+										<MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.meet_at")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatEnumArray(activeProfile.meetAt, meetAtLabels, t)}</span>
+										</p>
+									</div>
+								)}
+								{activeProfile.nsfw != null && !shouldHideField(formatEnumValue(activeProfile.nsfw, nsfwLabels, t)) && (
+									<div className="flex items-start gap-2.5">
+										<Shield className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.accept_nsfw")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatEnumValue(activeProfile.nsfw, nsfwLabels, t)}</span>
+										</p>
+									</div>
+								)}
+								{!shouldHideField(formatEnumArray(activeProfile.grindrTribes, tribeLabels, t)) && (
+									<div className="flex items-start gap-2.5">
+										<Flame className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.tribes")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatEnumArray(activeProfile.grindrTribes, tribeLabels, t)}</span>
+										</p>
+									</div>
+								)}
+								{!shouldHideField(formatEnumArray(activeProfile.tribesImInto, tribeLabels, t)) && (
+									<div className="flex items-start gap-2.5">
+										<Flame className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.tribes_im_into")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatEnumArray(activeProfile.tribesImInto, tribeLabels, t)}</span>
+										</p>
+									</div>
+								)}
+								{!shouldHideField(formattedActiveGenders) && (
+									<div className="flex items-start gap-2.5">
+										<User className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.genders")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formattedActiveGenders}</span>
+										</p>
+									</div>
+								)}
+								{!shouldHideField(formattedActivePronouns) && (
+									<div className="flex items-start gap-2.5">
+										<MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.pronouns")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formattedActivePronouns}</span>
+										</p>
+									</div>
+								)}
+							</div>
+						</div>
+					)}
+
+					{hasHealthFields && (
+						<div>
+							<p className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+								{t("profile_details.health")}
+							</p>
+							<div className="space-y-2.5">
+								{!shouldHideField(formatEnumValue(activeProfile.hivStatus, hivStatusLabels)) && (
+									<div className="flex items-start gap-2.5">
+										<Shield className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.hiv_status")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatEnumValue(activeProfile.hivStatus, hivStatusLabels, t)}</span>
+										</p>
+									</div>
+								)}
+								{activeProfile.lastTestedDate && (
+									<div className="flex items-start gap-2.5">
+										<Calendar className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.last_tested")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatTimeAgo(activeProfile.lastTestedDate, t)}</span>
+										</p>
+									</div>
+								)}
+								{!shouldHideField(formatEnumArray(activeProfile.sexualHealth, sexualHealthLabels, t)) && (
+									<div className="flex items-start gap-2.5">
+										<ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.sexual_health")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatEnumArray(activeProfile.sexualHealth, sexualHealthLabels, t)}</span>
+										</p>
+									</div>
+								)}
+								{!shouldHideField(formatEnumArray(activeProfile.vaccines, vaccineLabels, t)) && (
+									<div className="flex items-start gap-2.5">
+										<Syringe className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm">
+											<span className="font-semibold text-[var(--text)]">{t("profile_details.vaccines")}:</span>{" "}
+											<span className="text-[var(--text-muted)]">{formatEnumArray(activeProfile.vaccines, vaccineLabels, t)}</span>
+										</p>
+									</div>
+								)}
+							</div>
+						</div>
+					)}
+				</div>
+				)}
+
+				{(hasStatsFields || hasTravelPlans || hasSocialFields) && (
+				<div className="grid gap-8">
+					{hasStatsFields && (
+						<div>
+							<p className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+								{t("profile_details.stats")}
+							</p>
+							<div className="space-y-2.5">
+								{PositionIcon != null && !shouldHideField(formatEnumValue(activeProfile.sexualPosition, sexualPositionLabels)) && (
+									<div className="flex items-center gap-2.5">
+										<PositionIcon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm text-[var(--text-muted)]">{formatEnumValue(activeProfile.sexualPosition, sexualPositionLabels, t)}</p>
+									</div>
+								)}
+								{!shouldHideField(formatHeightCm(activeProfile.height, t, unitsPreset)) && (
+									<div className="flex items-center gap-2.5">
+										<Ruler className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm text-[var(--text-muted)]">{formatHeightCm(activeProfile.height, t, unitsPreset)}</p>
+									</div>
+								)}
+								{!shouldHideField(formatWeightKg(activeProfile.weight, t, unitsPreset)) && (
+									<div className="flex items-center gap-2.5">
+										<Scale className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm text-[var(--text-muted)]">{formatWeightKg(activeProfile.weight, t, unitsPreset)}</p>
+									</div>
+								)}
+								{!shouldHideField(formatEnumValue(activeProfile.bodyType, bodyTypeLabels, t)) && (
+									<div className="flex items-center gap-2.5">
+										<User className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm text-[var(--text-muted)]">{formatEnumValue(activeProfile.bodyType, bodyTypeLabels, t)}</p>
+									</div>
+								)}
+								{!shouldHideField(formatEnumValue(activeProfile.ethnicity, ethnicityLabels, t)) && (
+									<div className="flex items-center gap-2.5">
+										<Globe className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm text-[var(--text-muted)]">{formatEnumValue(activeProfile.ethnicity, ethnicityLabels, t)}</p>
+									</div>
+								)}
+								{!shouldHideField(formatEnumValue(activeProfile.relationshipStatus, relationshipStatusLabels, t)) && (
+									<div className="flex items-center gap-2.5">
+										<Heart className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+										<p className="text-sm text-[var(--text-muted)]">{formatEnumValue(activeProfile.relationshipStatus, relationshipStatusLabels, t)}</p>
+									</div>
+								)}
+							</div>
+						</div>
+					)}
+
+					{hasTravelPlans && (
+						<div>
+							<p className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+								{t("profile_details.travel_plans")}
+							</p>
+							<div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+								{visibleTravelPlans.map((plan) => (
+									<TravelPlanRow key={plan.travelPlanId} plan={plan} t={t} isDesktopLike={isDesktopLike} />
+								))}
+							</div>
+						</div>
+					)}
+
+					{hasSocialFields && (
+						<div>
+							<p className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+								{t("profile_details.social")}
+							</p>
+							<div className="grid gap-2">
+								{activeProfile.socialNetworks?.instagram?.userId && (
+									<a
+										href={`https://instagram.com/${activeProfile.socialNetworks.instagram.userId}`}
+										target="_blank"
+										rel="noopener noreferrer"
+										className="flex min-h-11 items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 transition hover:border-[var(--accent)]"
+									>
+										<svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 fill-[var(--text-muted)]">
+											<path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
+										</svg>
+										<span className="text-sm font-medium text-[var(--text)]">{activeProfile.socialNetworks.instagram.userId}</span>
+										<ExternalLink className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+									</a>
+								)}
+								{activeProfile.socialNetworks?.twitter?.userId && (
+									<a
+										href={`https://x.com/${activeProfile.socialNetworks.twitter.userId}`}
+										target="_blank"
+										rel="noopener noreferrer"
+										className="flex min-h-11 items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 transition hover:border-[var(--accent)]"
+									>
+										<svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 fill-[var(--text-muted)]">
+											<path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.746l7.73-8.835L1.254 2.25H8.08l4.26 5.632L18.245 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117L17.083 19.77z"/>
+										</svg>
+										<span className="text-sm font-medium text-[var(--text)]">{activeProfile.socialNetworks.twitter.userId}</span>
+										<ExternalLink className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+									</a>
+								)}
+								{activeProfile.socialNetworks?.facebook?.userId && (
+									<a
+										href={`https://facebook.com/${activeProfile.socialNetworks.facebook.userId}`}
+										target="_blank"
+										rel="noopener noreferrer"
+										className="flex min-h-11 items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 transition hover:border-[var(--accent)]"
+									>
+										<svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 fill-[var(--text-muted)]">
+											<path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
+										</svg>
+										<span className="text-sm font-medium text-[var(--text)]">{activeProfile.socialNetworks.facebook.userId}</span>
+										<ExternalLink className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+									</a>
+								)}
+							</div>
+						</div>
+					)}
+				</div>
+				)}
+			</div>
+			)}
+
+			<div className="px-3">
+				<p className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
+					{t("profile_details.account_info")}
+				</p>
+				<div className="space-y-2.5">
+					<button
+						type="button"
+						onClick={async () => {
+							try {
+								await navigator.clipboard.writeText(String(activeProfile.profileId));
+								toast.success(t("profile_details.profile_id_copied"));
+							} catch (error) {
+								appLog.error("Failed to copy profile ID to clipboard", error);
+							}
+						}}
+						className="flex cursor-pointer items-center gap-2.5 text-left"
+					>
+						<Hash className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+						<p className="text-sm text-[var(--text-muted)] select-text">{activeProfile.profileId}</p>
+					</button>
+					<div className="flex items-center gap-2.5">
+						<Calendar className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+						<p className="text-sm text-[var(--text-muted)]">{t("profile_details.estimated_joined", { date: estimatedCreatedAt })}</p>
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
