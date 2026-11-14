@@ -57,6 +57,7 @@ jobs:
           CODE_SIGN_STYLE = Manual
           DEVELOPMENT_TEAM = ""
           PROVISIONING_PROFILE_SPECIFIER = ""
+          ONLY_ACTIVE_ARCH = NO
           EOF
           cat unsigned.xcconfig
 
@@ -71,57 +72,33 @@ jobs:
             exit 1
           fi
 
-          mkdir -p src-tauri/gen/apple/Externals/arm64/release
-          mkdir -p src-tauri/gen/apple/Externals/arm64/Release
-          cp "$LIB_PATH" src-tauri/gen/apple/Externals/arm64/release/libapp.a
-          cp "$LIB_PATH" src-tauri/gen/apple/Externals/arm64/Release/libapp.a
-
-          mkdir -p src-tauri/gen/apple/Externals/x86_64/release
-          mkdir -p src-tauri/gen/apple/Externals/x86_64/Release
-          cp "$LIB_PATH" src-tauri/gen/apple/Externals/x86_64/release/libapp.a
-          cp "$LIB_PATH" src-tauri/gen/apple/Externals/x86_64/Release/libapp.a
+          for arch in arm64 x86_64; do
+            for conf in Release release Debug debug; do
+              mkdir -p "src-tauri/gen/apple/Externals/$arch/$conf"
+              cp "$LIB_PATH" "src-tauri/gen/apple/Externals/$arch/$conf/libapp.a"
+            done
+          done
           ls -lh src-tauri/gen/apple/Externals/arm64/Release/libapp.a
 
       - name: Configure Xcode project for unsigned Release build
         run: |
-          PROJECT_YML="src-tauri/gen/apple/project.yml"
-          if [ -f "$PROJECT_YML" ]; then
-            echo "Sanitizing project.yml for Release build..."
-            sed -i '' '/^[[:space:]]*- path: Externals[[:space:]]*$/d' "$PROJECT_YML" || true
-            sed -i '' 's/release: release/Release: release/g' "$PROJECT_YML" || true
-            sed -i '' 's/debug: debug/Debug: debug/g' "$PROJECT_YML" || true
-            xcodegen generate --spec "$PROJECT_YML" || true
-          fi
-
-          PBXPROJ_PATH=$(find src-tauri/gen/apple -name "project.pbxproj" | head -n 1)
-          if [ -n "$PBXPROJ_PATH" ] && [ -f "$PBXPROJ_PATH" ]; then
-            echo "Configuring $PBXPROJ_PATH for unsigned Release build..."
-            sed -i '' 's/ProvisioningStyle = Automatic;/ProvisioningStyle = Manual;/g' "$PBXPROJ_PATH"
-            
-            tmp_file="$(mktemp)"
-            awk '
-              BEGIN { replaced = 0 }
-              /tauri ios xcode-script/ {
-                print "\t\t\tshellScript = \"set -e\\nLIB_PATH=\\\"$SRCROOT/Externals/arm64/${CONFIGURATION}/libapp.a\\\"\\nif [ ! -f \\\"$LIB_PATH\\\" ]; then\\n  LIB_PATH=\\\"$SRCROOT/Externals/arm64/Release/libapp.a\\\"\\nfi\\nif [ ! -f \\\"$LIB_PATH\\\" ]; then\\n  LIB_PATH=\\\"$SRCROOT/Externals/arm64/release/libapp.a\\\"\\nfi\\nif [ ! -f \\\"$LIB_PATH\\\" ]; then\\n  echo \\\"Missing prebuilt Rust library at $LIB_PATH\\\"\\n  exit 1\\nfi\";"
-                replaced = 1
-                next
-              }
-              { print }
-            ' "$PBXPROJ_PATH" > "$tmp_file" && mv "$tmp_file" "$PBXPROJ_PATH"
-            plutil -lint "$PBXPROJ_PATH" || true
-          fi
+          bun scripts/configure-ios-project.cjs
 
       - name: Build iOS App (Force Release-iphoneos)
         run: |
           export XCODE_XCCONFIG_FILE="$(pwd)/unsigned.xcconfig"
 
-          IOS_PROJECT_DIR="src-tauri/gen/apple"
-          WORKSPACE_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcworkspace' | head -n 1 || true)
-          XCODEPROJ_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcodeproj' | head -n 1 || true)
+          XCODEPROJ_PATH=$(find "src-tauri/gen/apple" -maxdepth 2 -name '*.xcodeproj' | head -n 1)
+          if [ -z "$XCODEPROJ_PATH" ] || [ ! -d "$XCODEPROJ_PATH" ]; then
+            echo "Error: No .xcodeproj found in src-tauri/gen/apple"
+            exit 1
+          fi
 
-          if [ -n "$WORKSPACE_PATH" ]; then
-            PROJECT_ARGS=(-workspace "$WORKSPACE_PATH")
-          elif [ -n "$XCODEPROJ_PATH" ]; then
+          # Use top-level workspace if present (e.g. CocoaPods), otherwise use xcodeproj directly
+          TOP_WORKSPACE=$(find "src-tauri/gen/apple" -maxdepth 1 -name '*.xcworkspace' | head -n 1 || true)
+          if [ -n "$TOP_WORKSPACE" ] && [ -d "$TOP_WORKSPACE" ]; then
+            PROJECT_ARGS=(-workspace "$TOP_WORKSPACE")
+          else
             PROJECT_ARGS=(-project "$XCODEPROJ_PATH")
           fi
 
@@ -135,21 +112,17 @@ jobs:
             SCHEME=$(printf '%s\n' "$SCHEME" | head -n 1)
           fi
 
-          echo "Building with scheme: $SCHEME (Forcing Release-iphoneos)"
+          echo "Building with: ${PROJECT_ARGS[*]}, scheme: $SCHEME (Forcing Release-iphoneos)"
           DERIVED_DATA_PATH="$RUNNER_TEMP/ios-derived"
-
-          CONFIG="Release"
-          if ! xcodebuild "${PROJECT_ARGS[@]}" -list | grep -qE "Release"; then
-            CONFIG="release"
-          fi
 
           xcodebuild "${PROJECT_ARGS[@]}" \
             -scheme "$SCHEME" \
-            -configuration "$CONFIG" \
+            -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$DERIVED_DATA_PATH" \
             -xcconfig "$(pwd)/unsigned.xcconfig" \
+            CONFIGURATION_BUILD_DIR="$DERIVED_DATA_PATH/Build/Products/Release-iphoneos" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY='' \
@@ -186,6 +159,12 @@ jobs:
 
           echo "Verified Release-iphoneos app bundle at: $APP_PATH"
           ls -lh "$APP_PATH"
+
+          # Verify no debug dylib is packaged
+          if find "$APP_PATH" -name "*debug.dylib" | grep -q .; then
+            echo "Error: Found debug dylib in app bundle! This is not a pure Release build."
+            exit 1
+          fi
 
           rm -rf Payload
           mkdir -p Payload
