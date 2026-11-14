@@ -39,7 +39,7 @@ jobs:
         run: |
           bun run build
 
-      - name: Initialize iOS project if needed
+      - name: Initialize iOS project
         run: |
           if [ ! -d "src-tauri/gen/apple" ]; then
             echo "src-tauri/gen/apple not found, initializing iOS project..."
@@ -54,27 +54,65 @@ jobs:
           CODE_SIGN_IDENTITY = ""
           CODE_SIGNING_REQUIRED = NO
           CODE_SIGNING_ALLOWED = NO
+          CODE_SIGN_STYLE = Manual
+          DEVELOPMENT_TEAM = ""
+          PROVISIONING_PROFILE_SPECIFIER = ""
           EOF
           cat unsigned.xcconfig
+
+      - name: Build iOS Rust static library
+        run: |
+          echo "Building Rust static library for aarch64-apple-ios..."
+          cargo build --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios --release
+
+          LIB_PATH="src-tauri/target/aarch64-apple-ios/release/libopen_grind_lib.a"
+          if [ ! -f "$LIB_PATH" ]; then
+            echo "iOS static library not found at $LIB_PATH"
+            exit 1
+          fi
+
+          mkdir -p src-tauri/gen/apple/Externals/arm64/release
+          cp "$LIB_PATH" src-tauri/gen/apple/Externals/arm64/release/libapp.a
+
+          mkdir -p src-tauri/gen/apple/Externals/x86_64/release
+          cp "$LIB_PATH" src-tauri/gen/apple/Externals/x86_64/release/libapp.a
+          ls -lh src-tauri/gen/apple/Externals/arm64/release/libapp.a
+
+      - name: Configure Xcode project for unsigned build
+        run: |
+          PBXPROJ_PATH=$(find src-tauri/gen/apple -name "project.pbxproj" | head -n 1)
+          if [ -n "$PBXPROJ_PATH" ] && [ -f "$PBXPROJ_PATH" ]; then
+            echo "Configuring $PBXPROJ_PATH for unsigned build..."
+            # Switch ProvisioningStyle to Manual so Xcode doesn't demand a development team
+            sed -i '' 's/ProvisioningStyle = Automatic;/ProvisioningStyle = Manual;/g' "$PBXPROJ_PATH"
+            
+            # Bridge Xcode build phase to prebuilt libapp.a
+            tmp_file="$(mktemp)"
+            awk '
+              BEGIN { replaced = 0 }
+              /tauri ios xcode-script/ {
+                print "\t\t\tshellScript = \"set -e\\nLIB_PATH=\\\"$SRCROOT/Externals/arm64/release/libapp.a\\\"\\nif [ ! -f \\\"$LIB_PATH\\\" ]; then\\n  echo \\\"Missing prebuilt Rust library at $LIB_PATH\\\"\\n  exit 1\\nfi\";"
+                replaced = 1
+                next
+              }
+              { print }
+            ' "$PBXPROJ_PATH" > "$tmp_file" && mv "$tmp_file" "$PBXPROJ_PATH"
+            plutil -lint "$PBXPROJ_PATH" || true
+          fi
 
       - name: Build iOS App with Tauri
         run: |
           export XCODE_XCCONFIG_FILE="$(pwd)/unsigned.xcconfig"
-          echo "Building iOS with Tauri (tolerating export-step signing complaints)..."
+          echo "Running bun run tauri ios build (tolerating export-step signing complaints)..."
           bun run tauri ios build --export-method debugging || bun run tauri ios build || true
 
       - name: Package unsigned IPA
         run: |
           echo "Locating built .app bundle..."
-          APP_PATH=$(find ~/Library/Developer/Xcode/Archives ~/Library/Developer/Xcode/DerivedData src-tauri/gen/apple -type d -name "*.app" 2>/dev/null | grep -E '/(release|Release|debug|Debug)-iphoneos/|Products/Applications' | head -n 1 || true)
+          APP_PATH=$(find ~/Library/Developer/Xcode/DerivedData src-tauri/gen/apple "$RUNNER_TEMP" -type d -name "*.app" 2>/dev/null | grep -E '/(release|Release)-iphoneos/' | head -n 1 || true)
 
           if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
-            APP_PATH=$(find ~/Library/Developer/Xcode/Archives ~/Library/Developer/Xcode/DerivedData src-tauri/gen/apple -type d -name "*.app" 2>/dev/null | grep -v "Index" | head -n 1 || true)
-          fi
-
-          # Fallback: if tauri ios build stopped before producing the .app bundle, invoke xcodebuild with unsigned flags
-          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
-            echo "No .app bundle found yet. Invoking xcodebuild directly with unsigned xcconfig..."
+            echo "Checking fallback locations..."
             IOS_PROJECT_DIR="src-tauri/gen/apple"
             WORKSPACE_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcworkspace' | head -n 1 || true)
             XCODEPROJ_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcodeproj' | head -n 1 || true)
@@ -106,18 +144,19 @@ jobs:
               CODE_SIGNING_ALLOWED=NO \
               CODE_SIGNING_REQUIRED=NO \
               CODE_SIGN_IDENTITY='' \
-              build || true
+              build
 
-            APP_PATH=$(find "$DERIVED_DATA_PATH" -type d -name '*.app' 2>/dev/null | head -n 1 || true)
+            APP_PATH=$(find "$DERIVED_DATA_PATH/Build/Products" -maxdepth 2 -type d -name '*.app' | grep -E '/(release|Release)-iphoneos/' | head -n 1)
           fi
 
           if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
             echo "Error: Could not locate built .app bundle!"
-            find ~/Library/Developer/Xcode src-tauri/gen/apple -maxdepth 6 || true
             exit 1
           fi
 
-          echo "Found app bundle at: $APP_PATH"
+          echo "Found verified app bundle at: $APP_PATH"
+          ls -lh "$APP_PATH"
+
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
