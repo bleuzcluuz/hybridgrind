@@ -87,28 +87,17 @@ jobs:
           PROJECT_YML="src-tauri/gen/apple/project.yml"
           if [ -f "$PROJECT_YML" ]; then
             echo "Sanitizing project.yml for Release build..."
-            python3 -c '
-path = "src-tauri/gen/apple/project.yml"
-with open(path, "r") as f:
-    content = f.read()
-# 1. Remove "- path: Externals" under sources so Xcode does not copy libapp.a into .app bundle
-lines = [l for l in content.splitlines() if not l.strip() == "- path: Externals"]
-content = "\n".join(lines)
-# 2. Add Release configuration explicitly
-content = content.replace("configs:\n  debug: debug\n  release: release", "configs:\n  Debug: debug\n  Release: release\n  debug: debug\n  release: release")
-with open(path, "w") as f:
-    f.write(content)
-'
+            sed -i '' '/^[[:space:]]*- path: Externals[[:space:]]*$/d' "$PROJECT_YML" || true
+            sed -i '' 's/release: release/Release: release/g' "$PROJECT_YML" || true
+            sed -i '' 's/debug: debug/Debug: debug/g' "$PROJECT_YML" || true
             xcodegen generate --spec "$PROJECT_YML" || true
           fi
 
           PBXPROJ_PATH=$(find src-tauri/gen/apple -name "project.pbxproj" | head -n 1)
           if [ -n "$PBXPROJ_PATH" ] && [ -f "$PBXPROJ_PATH" ]; then
             echo "Configuring $PBXPROJ_PATH for unsigned Release build..."
-            # Switch ProvisioningStyle to Manual so Xcode does not demand a development team
             sed -i '' 's/ProvisioningStyle = Automatic;/ProvisioningStyle = Manual;/g' "$PBXPROJ_PATH"
             
-            # Bridge Xcode build phase to prebuilt libapp.a
             tmp_file="$(mktemp)"
             awk '
               BEGIN { replaced = 0 }
@@ -149,7 +138,6 @@ with open(path, "w") as f:
           echo "Building with scheme: $SCHEME (Forcing Release-iphoneos)"
           DERIVED_DATA_PATH="$RUNNER_TEMP/ios-derived"
 
-          # Determine configuration (Release or release)
           CONFIG="Release"
           if ! xcodebuild "${PROJECT_ARGS[@]}" -list | grep -qE "Release"; then
             CONFIG="release"
@@ -167,7 +155,6 @@ with open(path, "w") as f:
             CODE_SIGN_IDENTITY='' \
             build
 
-          # Ensure Release-iphoneos exists with standard casing
           if [ -d "$DERIVED_DATA_PATH/Build/Products/release-iphoneos" ] && [ ! -d "$DERIVED_DATA_PATH/Build/Products/Release-iphoneos" ]; then
             echo "Normalizing release-iphoneos directory to Release-iphoneos..."
             cp -R "$DERIVED_DATA_PATH/Build/Products/release-iphoneos" "$DERIVED_DATA_PATH/Build/Products/Release-iphoneos"
