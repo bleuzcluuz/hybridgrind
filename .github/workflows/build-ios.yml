@@ -60,10 +60,10 @@ jobs:
           EOF
           cat unsigned.xcconfig
 
-      - name: Build iOS Rust static library
+      - name: Build iOS Rust static library (Release with custom-protocol)
         run: |
-          echo "Building Rust static library for aarch64-apple-ios..."
-          cargo build --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios --release
+          echo "Building Rust static library for aarch64-apple-ios with custom-protocol..."
+          cargo build --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios --release --features custom-protocol
 
           LIB_PATH="src-tauri/target/aarch64-apple-ios/release/libopen_grind_lib.a"
           if [ ! -f "$LIB_PATH" ]; then
@@ -72,17 +72,29 @@ jobs:
           fi
 
           mkdir -p src-tauri/gen/apple/Externals/arm64/release
+          mkdir -p src-tauri/gen/apple/Externals/arm64/Release
           cp "$LIB_PATH" src-tauri/gen/apple/Externals/arm64/release/libapp.a
+          cp "$LIB_PATH" src-tauri/gen/apple/Externals/arm64/Release/libapp.a
 
           mkdir -p src-tauri/gen/apple/Externals/x86_64/release
+          mkdir -p src-tauri/gen/apple/Externals/x86_64/Release
           cp "$LIB_PATH" src-tauri/gen/apple/Externals/x86_64/release/libapp.a
-          ls -lh src-tauri/gen/apple/Externals/arm64/release/libapp.a
+          cp "$LIB_PATH" src-tauri/gen/apple/Externals/x86_64/Release/libapp.a
+          ls -lh src-tauri/gen/apple/Externals/arm64/Release/libapp.a
 
-      - name: Configure Xcode project for unsigned build
+      - name: Configure Xcode project for unsigned Release build
         run: |
+          PROJECT_YML="src-tauri/gen/apple/project.yml"
+          if [ -f "$PROJECT_YML" ]; then
+            echo "Updating project.yml configs to enforce Release..."
+            sed -i '' 's/release: release/Release: release/g' "$PROJECT_YML" || true
+            sed -i '' 's/debug: debug/Debug: debug/g' "$PROJECT_YML" || true
+            xcodegen generate --spec "$PROJECT_YML" || true
+          fi
+
           PBXPROJ_PATH=$(find src-tauri/gen/apple -name "project.pbxproj" | head -n 1)
           if [ -n "$PBXPROJ_PATH" ] && [ -f "$PBXPROJ_PATH" ]; then
-            echo "Configuring $PBXPROJ_PATH for unsigned build..."
+            echo "Configuring $PBXPROJ_PATH for unsigned Release build..."
             # Switch ProvisioningStyle to Manual so Xcode doesn't demand a development team
             sed -i '' 's/ProvisioningStyle = Automatic;/ProvisioningStyle = Manual;/g' "$PBXPROJ_PATH"
             
@@ -91,7 +103,7 @@ jobs:
             awk '
               BEGIN { replaced = 0 }
               /tauri ios xcode-script/ {
-                print "\t\t\tshellScript = \"set -e\\nLIB_PATH=\\\"$SRCROOT/Externals/arm64/release/libapp.a\\\"\\nif [ ! -f \\\"$LIB_PATH\\\" ]; then\\n  echo \\\"Missing prebuilt Rust library at $LIB_PATH\\\"\\n  exit 1\\nfi\";"
+                print "\t\t\tshellScript = \"set -e\\nLIB_PATH=\\\"$SRCROOT/Externals/arm64/${CONFIGURATION}/libapp.a\\\"\\nif [ ! -f \\\"$LIB_PATH\\\" ]; then\\n  LIB_PATH=\\\"$SRCROOT/Externals/arm64/Release/libapp.a\\\"\\nfi\\nif [ ! -f \\\"$LIB_PATH\\\" ]; then\\n  LIB_PATH=\\\"$SRCROOT/Externals/arm64/release/libapp.a\\\"\\nfi\\nif [ ! -f \\\"$LIB_PATH\\\" ]; then\\n  echo \\\"Missing prebuilt Rust library at $LIB_PATH\\\"\\n  exit 1\\nfi\";"
                 replaced = 1
                 next
               }
@@ -100,61 +112,82 @@ jobs:
             plutil -lint "$PBXPROJ_PATH" || true
           fi
 
-      - name: Build iOS App with Tauri
+      - name: Build iOS App (Force Release-iphoneos)
         run: |
           export XCODE_XCCONFIG_FILE="$(pwd)/unsigned.xcconfig"
-          echo "Running bun run tauri ios build (tolerating export-step signing complaints)..."
-          bun run tauri ios build --export-method debugging || bun run tauri ios build || true
 
-      - name: Package unsigned IPA
-        run: |
-          echo "Locating built .app bundle..."
-          APP_PATH=$(find ~/Library/Developer/Xcode/DerivedData src-tauri/gen/apple "$RUNNER_TEMP" -type d -name "*.app" 2>/dev/null | grep -E '/(release|Release)-iphoneos/' | head -n 1 || true)
+          IOS_PROJECT_DIR="src-tauri/gen/apple"
+          WORKSPACE_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcworkspace' | head -n 1 || true)
+          XCODEPROJ_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcodeproj' | head -n 1 || true)
 
-          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
-            echo "Checking fallback locations..."
-            IOS_PROJECT_DIR="src-tauri/gen/apple"
-            WORKSPACE_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcworkspace' | head -n 1 || true)
-            XCODEPROJ_PATH=$(find "$IOS_PROJECT_DIR" -maxdepth 2 -name '*.xcodeproj' | head -n 1 || true)
-
-            if [ -n "$WORKSPACE_PATH" ]; then
-              PROJECT_ARGS=(-workspace "$WORKSPACE_PATH")
-            elif [ -n "$XCODEPROJ_PATH" ]; then
-              PROJECT_ARGS=(-project "$XCODEPROJ_PATH")
-            fi
-
-            SCHEME=$(xcodebuild "${PROJECT_ARGS[@]}" -list \
-              | awk '/Schemes:/ {flag=1; next} flag && NF {gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print}')
-
-            IOS_SCHEME=$(printf '%s\n' "$SCHEME" | grep -Ei '(^|_|-)ios$|_iOS$|iOS' | head -n 1 || true)
-            if [ -n "$IOS_SCHEME" ]; then
-              SCHEME="$IOS_SCHEME"
-            else
-              SCHEME=$(printf '%s\n' "$SCHEME" | head -n 1)
-            fi
-
-            echo "Building with scheme: $SCHEME"
-            DERIVED_DATA_PATH="$RUNNER_TEMP/ios-derived"
-            xcodebuild "${PROJECT_ARGS[@]}" \
-              -scheme "$SCHEME" \
-              -configuration release \
-              -destination 'generic/platform=iOS' \
-              -derivedDataPath "$DERIVED_DATA_PATH" \
-              -xcconfig "$(pwd)/unsigned.xcconfig" \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY='' \
-              build
-
-            APP_PATH=$(find "$DERIVED_DATA_PATH/Build/Products" -maxdepth 2 -type d -name '*.app' | grep -E '/(release|Release)-iphoneos/' | head -n 1)
+          if [ -n "$WORKSPACE_PATH" ]; then
+            PROJECT_ARGS=(-workspace "$WORKSPACE_PATH")
+          elif [ -n "$XCODEPROJ_PATH" ]; then
+            PROJECT_ARGS=(-project "$XCODEPROJ_PATH")
           fi
 
-          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
-            echo "Error: Could not locate built .app bundle!"
+          SCHEME=$(xcodebuild "${PROJECT_ARGS[@]}" -list \
+            | awk '/Schemes:/ {flag=1; next} flag && NF {gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print}')
+
+          IOS_SCHEME=$(printf '%s\n' "$SCHEME" | grep -Ei '(^|_|-)ios$|_iOS$|iOS' | head -n 1 || true)
+          if [ -n "$IOS_SCHEME" ]; then
+            SCHEME="$IOS_SCHEME"
+          else
+            SCHEME=$(printf '%s\n' "$SCHEME" | head -n 1)
+          fi
+
+          echo "Building with scheme: $SCHEME (Forcing Release-iphoneos)"
+          DERIVED_DATA_PATH="$RUNNER_TEMP/ios-derived"
+
+          # Determine configuration (Release or release)
+          CONFIG="Release"
+          if ! xcodebuild "${PROJECT_ARGS[@]}" -list | grep -qE "Release"; then
+            CONFIG="release"
+          fi
+
+          xcodebuild "${PROJECT_ARGS[@]}" \
+            -scheme "$SCHEME" \
+            -configuration "$CONFIG" \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -xcconfig "$(pwd)/unsigned.xcconfig" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            build
+
+          # Ensure Release-iphoneos exists with standard casing
+          if [ -d "$DERIVED_DATA_PATH/Build/Products/release-iphoneos" ] && [ ! -d "$DERIVED_DATA_PATH/Build/Products/Release-iphoneos" ]; then
+            echo "Normalizing release-iphoneos directory to Release-iphoneos..."
+            cp -R "$DERIVED_DATA_PATH/Build/Products/release-iphoneos" "$DERIVED_DATA_PATH/Build/Products/Release-iphoneos"
+          fi
+
+      - name: Package unsigned IPA (Force Release-iphoneos)
+        run: |
+          echo "Packaging IPA strictly from Release-iphoneos..."
+          DERIVED_DATA_PATH="$RUNNER_TEMP/ios-derived"
+
+          RELEASE_DIR="$DERIVED_DATA_PATH/Build/Products/Release-iphoneos"
+          if [ ! -d "$RELEASE_DIR" ]; then
+            RELEASE_DIR=$(find "$RUNNER_TEMP" ~/Library/Developer/Xcode/DerivedData src-tauri/gen/apple -type d -name "Release-iphoneos" 2>/dev/null | head -n 1 || true)
+          fi
+
+          if [ -z "$RELEASE_DIR" ] || [ ! -d "$RELEASE_DIR" ]; then
+            echo "Error: Release-iphoneos directory not found!"
+            ls -la "$DERIVED_DATA_PATH/Build/Products" || true
             exit 1
           fi
 
-          echo "Found verified app bundle at: $APP_PATH"
+          APP_PATH=$(find "$RELEASE_DIR" -maxdepth 1 -type d -name "*.app" | head -n 1)
+
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "Error: Could not locate built .app bundle inside $RELEASE_DIR!"
+            ls -la "$RELEASE_DIR" || true
+            exit 1
+          fi
+
+          echo "Verified Release-iphoneos app bundle at: $APP_PATH"
           ls -lh "$APP_PATH"
 
           rm -rf Payload
