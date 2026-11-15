@@ -81,16 +81,18 @@ echo "{
       \"iconURL\": \"http://$LAN_IP:8787/icon.png\",
       \"tintColor\": \"#f5a623\",
       \"version\": \"$VERSION\",
+      \"buildVersion\": \"$RUN_ID\",
       \"versionDate\": \"$ISO_DATE\",
-      \"versionDescription\": \"Automated build $VERSION\",
+      \"versionDescription\": \"Automated build $VERSION (build $RUN_ID)\",
       \"downloadURL\": \"http://$LAN_IP:8787/HybridGrind-unsigned.ipa\",
       \"size\": $IPA_SIZE,
       \"minOSVersion\": \"14.0\",
       \"versions\": [
         {
           \"version\": \"$VERSION\",
+          \"buildVersion\": \"$RUN_ID\",
           \"date\": \"$ISO_DATE\",
-          \"localizedDescription\": \"Automated build $VERSION\",
+          \"localizedDescription\": \"Automated build $VERSION (build $RUN_ID)\",
           \"downloadURL\": \"http://$LAN_IP:8787/HybridGrind-unsigned.ipa\",
           \"size\": $IPA_SIZE,
           \"minOSVersion\": \"14.0\"
@@ -108,7 +110,7 @@ echo "============================================================"
 echo " Source URL: http://$LAN_IP:8787/source.json"
 echo " IPA URL:    http://$LAN_IP:8787/HybridGrind-unsigned.ipa"
 echo " Bundle ID:  com.personal.hybridgrind"
-echo " Version:    $VERSION"
+echo " Version:    $VERSION (build $RUN_ID)"
 echo " File Size:  $IPA_SIZE bytes"
 echo "============================================================"
 echo "Instructions for SideStore / AltStore:"
