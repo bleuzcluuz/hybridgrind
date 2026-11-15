@@ -59,7 +59,7 @@ end
 set -l IPA_FILE "$FEED_DIR/HybridGrind-unsigned.ipa"
 set -l IPA_SIZE (wc -c < "$IPA_FILE" | string trim)
 set -l ISO_DATE (date -u +"%Y-%m-%d")
-set -l VERSION "0.5.4-$RUN_ID"
+set -l VERSION "0.5.4"
 
 # Copy app icon if available for SideStore UI
 if test -f "$REPO_ROOT/src-tauri/icons/128x128@2x.png"

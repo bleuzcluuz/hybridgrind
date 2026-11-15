@@ -20,7 +20,7 @@
 			}
 		],
 		"security": {
-			"csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'self' 'unsafe-inline'; img-src 'self' data: blob: ipc: http://ipc.localhost https://ipc.localhost tauri: https://*.grindr.com https://*.grindr.io https://tile.openstreetmap.org; media-src 'self' blob: ipc: http://ipc.localhost https://ipc.localhost tauri: https://*.grindr.com https://*.grindr.io; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost tauri: https://*.grindr.com https://*.grindr.io wss://*.grindr.com wss://*.grindr.io; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"
+			"csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'self' 'unsafe-inline'; img-src 'self' data: blob: ipc: http://ipc.localhost https://ipc.localhost tauri: https://*.grindr.com https://*.grindr.io https://*.cloudfront.net https://*.amazonaws.com https://tile.openstreetmap.org; media-src 'self' blob: ipc: http://ipc.localhost https://ipc.localhost tauri: https://*.grindr.com https://*.grindr.io https://*.cloudfront.net https://*.amazonaws.com; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost tauri: https://*.grindr.com https://*.grindr.io https://*.cloudfront.net https://*.amazonaws.com wss://*.grindr.com wss://*.grindr.io; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"
 		}
 	},
 	"bundle": {

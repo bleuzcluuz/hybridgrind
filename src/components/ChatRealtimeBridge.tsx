@@ -69,7 +69,7 @@ import {
 	isForegroundNotificationsEnabled,
 	isTapNotificationsEnabled,
 } from "../utils/notificationSettings";
-import { notifyLocal, clearChatNotifications } from "../services/localNotify";
+import { notifyLocal, clearChatNotifications, primeLocalNotifications } from "../services/localNotify";
 
 let cachedIsAndroid: boolean | null = null;
 function isAndroidRuntime(): boolean {
@@ -367,6 +367,12 @@ export function ChatRealtimeBridge() {
 		};
 	}, []);
 
+	// Prime native notification permissions on startup so the OS prompt appears
+	// before the first incoming message/tap arrives.
+	useEffect(() => {
+		void primeLocalNotifications();
+	}, []);
+
 	const userIdRef = useRef<number | null>(userId);
 	useEffect(() => {
 		userIdRef.current = userId;
@@ -642,12 +648,13 @@ export function ChatRealtimeBridge() {
 		};
 
 		const triggerTapNotification = (tap: TapReceivedDetail) => {
-			if (
-				!isAppForeground() ||
-				!isTapNotificationsEnabled() ||
-				!isForegroundNotificationsEnabled()
-			)
+			if (!isTapNotificationsEnabled()) return;
+
+			if (isAndroidRuntime()) {
+				if (!isAppForeground() || !isForegroundNotificationsEnabled()) return;
+			} else if (isAppForeground() && !isForegroundNotificationsEnabled()) {
 				return;
+			}
 
 			const senderName = tap.displayName || tRef.current("common.unknown_display_name");
 			const bodyText = tap.isMutual

@@ -63,7 +63,13 @@ func makeNotificationContent(_ notification: Notification) throws -> UNNotificat
   }
 
   if let sound = notification.sound {
-    content.sound = UNNotificationSound(named: UNNotificationSoundName(sound))
+    if sound == "default" || sound.isEmpty {
+      content.sound = .default
+    } else {
+      content.sound = UNNotificationSound(named: UNNotificationSoundName(sound))
+    }
+  } else {
+    content.sound = .default
   }
 
   if let attachments = notification.attachments {

@@ -28,7 +28,7 @@ import { appLog } from "../utils/logger";
 // installed with icons bundled (see tauri.conf.json `bundle.icon`).
 const APP_ICON_NAME = "free-grind";
 
-let permissionPromise: Promise<boolean> | null = null;
+let inFlightPermission: Promise<boolean> | null = null;
 let cachedIsSupported: boolean | null = null;
 
 function detectLocalNotifySupported(): boolean {
@@ -48,23 +48,24 @@ function detectLocalNotifySupported(): boolean {
 }
 
 async function ensurePermission(): Promise<boolean> {
-	if (!permissionPromise) {
-		permissionPromise = (async () => {
-			try {
-				const already = await isPermissionGranted();
-				appLog.debug("[notify] isPermissionGranted ->", already);
-				if (already) return true;
-				appLog.debug("[notify] requesting permission");
-				const result = await requestPermission();
-				appLog.debug("[notify] requestPermission ->", result);
-				return result === "granted";
-			} catch (error) {
-				appLog.warn("[notify] permission check failed", error);
-				return false;
-			}
-		})();
-	}
-	return permissionPromise;
+	if (inFlightPermission) return inFlightPermission;
+	inFlightPermission = (async () => {
+		try {
+			const already = await isPermissionGranted();
+			appLog.debug("[notify] isPermissionGranted ->", already);
+			if (already) return true;
+			appLog.debug("[notify] requesting permission");
+			const result = await requestPermission();
+			appLog.debug("[notify] requestPermission ->", result);
+			return result === "granted";
+		} catch (error) {
+			appLog.warn("[notify] permission check failed", error);
+			return false;
+		} finally {
+			inFlightPermission = null;
+		}
+	})();
+	return inFlightPermission;
 }
 
 /**
@@ -86,6 +87,8 @@ export interface LocalNotifyOptions {
 	body: string;
 	/** Conversation/thread grouping key (e.g. conversationId, or "taps"). */
 	group?: string;
+	/** Sound name (or "default"). */
+	sound?: string;
 	/** When true, skip the notification (e.g. user is viewing the conversation). */
 	suppress?: boolean;
 }
@@ -110,6 +113,7 @@ export async function notifyLocal(options: LocalNotifyOptions): Promise<void> {
 			body: options.body,
 			group: options.group,
 			icon: APP_ICON_NAME,
+			sound: options.sound ?? "default",
 		});
 	} catch (error) {
 		appLog.warn("[notify] sendNotification failed", error);

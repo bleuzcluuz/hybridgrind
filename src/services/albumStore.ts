@@ -316,6 +316,10 @@ async function captureAlbumPreviewFromMessage(
 		return;
 	}
 	try {
+		const existingAlbum = await chatDb.getAlbum(String(albumId)).catch(() => null);
+		if (existingAlbum?.previewCoverBase64 && albumCoverCache.has(albumId)) {
+			return;
+		}
 		const fetched = await fetchAndEncode(coverUrl);
 		if (!fetched) {
 			return;
@@ -411,14 +415,17 @@ async function captureAlbumContent(
 ): Promise<void> {
 	const compositeId = `${albumId}:${item.contentId}`;
 	try {
-		if (existing?.dataBase64) {
-			// Bytes already captured — just refresh the viewability metadata.
+		const needMain = !existing?.dataBase64;
+		const needThumb = !existing?.thumbDataBase64 && Boolean(item.thumbUrl || item.coverUrl);
+
+		if (!needMain && !needThumb) {
+			// Bytes and thumbnail already captured — just refresh the viewability metadata.
 			await chatDb.upsertAlbumMedia({
 				contentId: compositeId,
 				albumId: String(albumId),
-				contentType: existing.contentType ?? item.contentType,
-				dataBase64: existing.dataBase64,
-				thumbDataBase64: existing.thumbDataBase64,
+				contentType: existing?.contentType ?? item.contentType,
+				dataBase64: existing!.dataBase64,
+				thumbDataBase64: existing?.thumbDataBase64 ?? existing!.dataBase64,
 				remainingViews,
 				isViewable,
 				position,
@@ -430,16 +437,23 @@ async function captureAlbumContent(
 		const thumbUrl = item.thumbUrl ?? null;
 
 		const [main, thumb] = await Promise.all([
-			mainUrl ? fetchAndEncode(mainUrl) : Promise.resolve(null),
-			thumbUrl && thumbUrl !== mainUrl ? fetchAndEncode(thumbUrl) : Promise.resolve(null),
+			needMain && mainUrl ? fetchAndEncode(mainUrl) : Promise.resolve(null),
+			needThumb && thumbUrl && thumbUrl !== mainUrl ? fetchAndEncode(thumbUrl) : Promise.resolve(null),
 		]);
+
+		const finalDataBase64 = main?.base64 ?? existing?.dataBase64 ?? null;
+		const finalThumbBase64 =
+			thumb?.base64 ??
+			existing?.thumbDataBase64 ??
+			(mainUrl === thumbUrl ? finalDataBase64 : null) ??
+			finalDataBase64;
 
 		await chatDb.upsertAlbumMedia({
 			contentId: compositeId,
 			albumId: String(albumId),
-			contentType: item.contentType ?? main?.mimeType ?? null,
-			dataBase64: main?.base64 ?? null,
-			thumbDataBase64: thumb?.base64 ?? main?.base64 ?? null,
+			contentType: item.contentType ?? main?.mimeType ?? existing?.contentType ?? null,
+			dataBase64: finalDataBase64,
+			thumbDataBase64: finalThumbBase64,
 			remainingViews,
 			isViewable,
 			position,
@@ -691,11 +705,14 @@ export async function cacheAlbumFromSharedPage(params: {
 			sharedViaMessageId: null,
 		});
 		addProfileAlbumMapping(String(ownerProfileId), albumId);
-		if (coverUrl && !albumCoverCache.has(albumId)) {
-			const fetched = await fetchAndEncode(coverUrl);
-			if (fetched) {
-				await chatDb.upsertAlbumPreviewCover(String(albumId), fetched.base64, fetched.mimeType);
-				albumCoverCache.set(albumId, toDataUri(fetched.mimeType, fetched.base64));
+		if (coverUrl) {
+			const existingAlbum = await chatDb.getAlbum(String(albumId)).catch(() => null);
+			if (!existingAlbum?.previewCoverBase64 || !albumCoverCache.has(albumId)) {
+				const fetched = await fetchAndEncode(coverUrl);
+				if (fetched) {
+					await chatDb.upsertAlbumPreviewCover(String(albumId), fetched.base64, fetched.mimeType);
+					albumCoverCache.set(albumId, toDataUri(fetched.mimeType, fetched.base64));
+				}
 			}
 		}
 		// Notify regardless of whether the cover fetch above ran — the sticky

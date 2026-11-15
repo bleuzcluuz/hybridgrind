@@ -44,11 +44,14 @@
 		"geolocation:allow-check-permissions",
 		"geolocation:allow-request-permissions",
 		"geolocation:allow-get-current-position",
+		"http:default",
 		{
-			"identifier": "http:default",
+			"identifier": "http:allow-fetch",
 			"allow": [
+				{ "url": "https://*.grindr.com/*" },
+				{ "url": "https://*.grindr.io/*" },
 				{ "url": "https://*.cloudfront.net/*" },
-				{ "url": "https://cdns.grindr.com/*" }
+				{ "url": "https://*.amazonaws.com/*" }
 			]
 		},
 		"sql:default",
