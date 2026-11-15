@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-ios:
@@ -179,72 +179,3 @@ jobs:
           path: HybridGrind-unsigned.ipa
           retention-days: 14
           if-no-files-found: error
-
-      - name: Create or Update GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: "Hybrid Grind iOS (Latest)"
-          body: "Automated unsigned iOS IPA build from commit ${{ github.sha }}."
-          files: HybridGrind-unsigned.ipa
-          make_latest: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Generate AltStore / SideStore source.json
-        run: |
-          IPA_SIZE=$(stat -f%z HybridGrind-unsigned.ipa 2>/dev/null || wc -c < HybridGrind-unsigned.ipa | tr -d ' ')
-          ISO_DATE=$(date -u +"%Y-%m-%d")
-          VERSION="0.5.4-${{ github.run_number }}"
-          REPO="${{ github.repository }}"
-
-          cat << EOF > source.json
-          {
-            "name": "Hybrid Grind",
-            "identifier": "com.personal.hybridgrind.source",
-            "sourceURL": "https://raw.githubusercontent.com/${REPO}/main/source.json",
-            "apps": [
-              {
-                "name": "Hybrid Grind",
-                "bundleIdentifier": "com.personal.hybridgrind",
-                "developerName": "HybridGrind",
-                "subtitle": "Grindr Client with privacy features",
-                "localizedDescription": "Hybrid Grind client for iOS with OpenGrind network core and privacy enhancements.",
-                "iconURL": "https://raw.githubusercontent.com/${REPO}/main/src-tauri/icons/128x128%402x.png",
-                "tintColor": "#f5a623",
-                "version": "${VERSION}",
-                "versionDate": "${ISO_DATE}",
-                "versionDescription": "Automated build ${VERSION}",
-                "downloadURL": "https://github.com/${REPO}/releases/download/latest/HybridGrind-unsigned.ipa",
-                "size": ${IPA_SIZE},
-                "minOSVersion": "14.0",
-                "versions": [
-                  {
-                    "version": "${VERSION}",
-                    "date": "${ISO_DATE}",
-                    "localizedDescription": "Automated build ${VERSION}",
-                    "downloadURL": "https://github.com/${REPO}/releases/download/latest/HybridGrind-unsigned.ipa",
-                    "size": ${IPA_SIZE},
-                    "minOSVersion": "14.0"
-                  }
-                ]
-              }
-            ],
-            "news": []
-          }
-          EOF
-          cat source.json
-
-      - name: Commit and push source.json to main
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          git checkout main
-          git add source.json
-          if ! git diff --staged --quiet; then
-            git commit -m "chore: update source.json for build ${{ github.run_number }} [skip ci]"
-            git push origin main
-          else
-            echo "source.json is unchanged."
-          fi
