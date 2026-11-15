@@ -11,19 +11,19 @@
       "localizedDescription": "Hybrid Grind client for iOS with OpenGrind network core and privacy enhancements.",
       "iconURL": "https://raw.githubusercontent.com/bleuzcluuz/hybrid-grind-ios/main/src-tauri/icons/128x128%402x.png",
       "tintColor": "#f5a623",
-      "version": "0.5.4",
-      "versionDate": "2026-11-14",
-      "versionDescription": "Automated unsigned iOS release",
+      "version": "0.5.4-8",
+      "versionDate": "2026-11-15",
+      "versionDescription": "Automated build 0.5.4-8",
       "downloadURL": "https://github.com/bleuzcluuz/hybrid-grind-ios/releases/download/latest/HybridGrind-unsigned.ipa",
-      "size": 11764733,
+      "size": 11812425,
       "minOSVersion": "14.0",
       "versions": [
         {
-          "version": "0.5.4",
-          "date": "2026-11-14",
-          "localizedDescription": "Automated unsigned iOS release",
+          "version": "0.5.4-8",
+          "date": "2026-11-15",
+          "localizedDescription": "Automated build 0.5.4-8",
           "downloadURL": "https://github.com/bleuzcluuz/hybrid-grind-ios/releases/download/latest/HybridGrind-unsigned.ipa",
-          "size": 11764733,
+          "size": 11812425,
           "minOSVersion": "14.0"
         }
       ]
