@@ -23,6 +23,20 @@ type WsEvent =
 
 const WS_EVENT_NAME = "grindr-ws://event";
 
+function safeUnlisten(
+	unlisten: UnlistenFn | (() => void) | null | undefined,
+): void {
+	if (!unlisten) return;
+	try {
+		const res = unlisten();
+		if (res && typeof (res as Promise<unknown>).catch === "function") {
+			(res as Promise<unknown>).catch(() => {});
+		}
+	} catch (error) {
+		appLog.warn("[chat-ws:tauri] unlisten failed", error);
+	}
+}
+
 let activeInstance: TauriWebSocket | null = null;
 
 export class TauriWebSocket {
@@ -86,7 +100,7 @@ export class TauriWebSocket {
 				// unregister immediately instead of leaking it for the rest of
 				// the app's lifetime. dispatchClose already ran once and won't
 				// run again, so cleanupListener() would never call this.
-				unlisten();
+				safeUnlisten(unlisten);
 				return;
 			}
 			this.unlisten = unlisten;
@@ -94,6 +108,11 @@ export class TauriWebSocket {
 			appLog.debug("[chat-ws:tauri] invoking ws_connect");
 			await invoke("ws_connect", { url: this.url });
 			appLog.debug("[chat-ws:tauri] ws_connect resolved");
+
+			if (this.closed) {
+				this.cleanupListener();
+				return;
+			}
 		} catch (error) {
 			appLog.warn("[chat-ws:tauri] bootstrap failed", error);
 			this.dispatchError(error);
@@ -168,14 +187,9 @@ export class TauriWebSocket {
 	}
 
 	private cleanupListener() {
-		if (this.unlisten) {
-			try {
-				this.unlisten();
-			} catch (error) {
-				appLog.warn("[chat-ws:tauri] unlisten failed", error);
-			}
-			this.unlisten = null;
-		}
+		const unlisten = this.unlisten;
+		this.unlisten = null;
+		safeUnlisten(unlisten);
 	}
 
 	send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {

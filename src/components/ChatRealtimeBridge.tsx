@@ -341,7 +341,12 @@ export function ChatRealtimeBridge() {
 			})
 			.then((fn) => {
 				if (cancelled) {
-					fn();
+					try {
+						const res = fn();
+						if (res && typeof (res as Promise<unknown>).catch === "function") {
+							(res as Promise<unknown>).catch(() => {});
+						}
+					} catch {}
 				} else {
 					unlisten = fn;
 				}
@@ -349,7 +354,16 @@ export function ChatRealtimeBridge() {
 
 		return () => {
 			cancelled = true;
-			unlisten?.();
+			const fn = unlisten;
+			unlisten = undefined;
+			if (fn) {
+				try {
+					const res = fn();
+					if (res && typeof (res as Promise<unknown>).catch === "function") {
+						(res as Promise<unknown>).catch(() => {});
+					}
+				} catch {}
+			}
 		};
 	}, []);
 

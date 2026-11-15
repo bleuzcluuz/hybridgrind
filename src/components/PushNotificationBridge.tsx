@@ -174,6 +174,7 @@ export function PushNotificationBridge() {
 		// (conversationId, or "taps") it was posted with — see
 		// notification-patched/src/desktop.rs's `show_windows`.
 		let unlistenClicked: (() => void) | undefined;
+		let cancelled = false;
 		void listen<string>("fg:notification-clicked", (event) => {
 			const group = event.payload;
 			const detail: NativePushNotificationDetail =
@@ -182,15 +183,34 @@ export function PushNotificationBridge() {
 					: { event: "opened", action: `chat:${group}`, conversationId: group, senderId: null };
 			handleDetail(detail);
 		}).then((unlisten) => {
-			unlistenClicked = unlisten;
+			if (cancelled) {
+				try {
+					const res = unlisten();
+					if (res && typeof (res as Promise<unknown>).catch === "function") {
+						(res as Promise<unknown>).catch(() => {});
+					}
+				} catch {}
+			} else {
+				unlistenClicked = unlisten;
+			}
 		});
 
 		return () => {
+			cancelled = true;
 			window.removeEventListener(
 				"fg:push-notification",
 				onPushNotification as EventListener,
 			);
-			unlistenClicked?.();
+			const fn = unlistenClicked;
+			unlistenClicked = undefined;
+			if (fn) {
+				try {
+					const res = fn();
+					if (res && typeof (res as Promise<unknown>).catch === "function") {
+						(res as Promise<unknown>).catch(() => {});
+					}
+				} catch {}
+			}
 		};
 	}, [navigate]);
 
