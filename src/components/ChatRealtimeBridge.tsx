@@ -114,6 +114,9 @@ function isDesktopRuntime(): boolean {
 let isWindowFocusedCached = true;
 
 function isAppForeground(): boolean {
+	if (typeof document !== "undefined" && document.hidden) {
+		return false;
+	}
 	return (
 		(typeof document === "undefined" || document.visibilityState === "visible") &&
 		isWindowFocusedCached
@@ -599,10 +602,14 @@ export function ChatRealtimeBridge() {
 		const triggerIncomingMessageNotification = (m: Message) => {
 			if (!isChatNotificationsEnabled()) return;
 
-			if (isAndroidRuntime()) {
-				if (!isAppForeground() || !isForegroundNotificationsEnabled()) return;
-			} else if (isAppForeground() && !isForegroundNotificationsEnabled()) {
-				return;
+			const isScreenLockedOrBackground = typeof document !== "undefined" && document.hidden === true;
+
+			if (!isScreenLockedOrBackground) {
+				if (isAndroidRuntime()) {
+					if (!isAppForeground() || !isForegroundNotificationsEnabled()) return;
+				} else if (isAppForeground() && !isForegroundNotificationsEnabled()) {
+					return;
+				}
 			}
 
 			const conv = getConversation(m.conversationId);
@@ -650,10 +657,14 @@ export function ChatRealtimeBridge() {
 		const triggerTapNotification = (tap: TapReceivedDetail) => {
 			if (!isTapNotificationsEnabled()) return;
 
-			if (isAndroidRuntime()) {
-				if (!isAppForeground() || !isForegroundNotificationsEnabled()) return;
-			} else if (isAppForeground() && !isForegroundNotificationsEnabled()) {
-				return;
+			const isScreenLockedOrBackground = typeof document !== "undefined" && document.hidden === true;
+
+			if (!isScreenLockedOrBackground) {
+				if (isAndroidRuntime()) {
+					if (!isAppForeground() || !isForegroundNotificationsEnabled()) return;
+				} else if (isAppForeground() && !isForegroundNotificationsEnabled()) {
+					return;
+				}
 			}
 
 			const senderName = tap.displayName || tRef.current("common.unknown_display_name");
@@ -688,7 +699,7 @@ export function ChatRealtimeBridge() {
 
 			const onTapsRoute =
 				pathRef.current === "/interest" || pathRef.current.startsWith("/interest/");
-			if (onTapsRoute) return;
+			if (onTapsRoute && !isScreenLockedOrBackground) return;
 			void notifyLocal({ title: senderName, body: bodyText, group: "taps" });
 		};
 
@@ -911,12 +922,15 @@ export function ChatRealtimeBridge() {
 						// Update local contact index for unread badge persistence
 						if (isIncoming) {
 							const path = pathRef.current;
+							const isScreenLockedOrBackground =
+								typeof document !== "undefined" && document.hidden === true;
 							// The route alone isn't enough — it stays on this
-							// chat's path even while the window is minimized,
+							// chat's path even while the window is minimized or screen is locked,
 							// which would otherwise suppress the unread bump
 							// and notification for a message the user can't
 							// actually see.
 							const isViewingThisChat =
+								!isScreenLockedOrBackground &&
 								isAppForeground() &&
 								(path === `/app/chat/${m.conversationId}` ||
 									path.startsWith(`/app/chat/${m.conversationId}/`));
@@ -973,22 +987,29 @@ export function ChatRealtimeBridge() {
 		manager.start();
 		setActiveRealtimeManager(manager);
 
-		// Handle Foreground/Background shifts on Android
-		const handleVisibilityChange = () => {
-			if (document.visibilityState === "visible") {
-				// appLog.debug("[chat-ws:bridge] app visible; checking connection...");
-				// Restarting the manager is the safest way to ensure a fresh,
-				// functional socket after a potentially long background sleep.
+		// Automatically reconnect the WebSocket immediately on visibilitychange / resume
+		const handleVisibilityOrResume = () => {
+			const isVisible =
+				typeof document === "undefined" ||
+				(!document.hidden && document.visibilityState === "visible");
+			if (isVisible) {
+				// Restarting the manager ensures a fresh, functional socket
+				// immediately when returning from background or waking from sleep.
+				appLog.debug("[chat-ws:bridge] visibilitychange/resume: reconnecting WebSocket immediately");
 				manager.stop({ suppressStatus: true });
 				manager.start();
 			}
 		};
 
-		document.addEventListener("visibilitychange", handleVisibilityChange);
+		document.addEventListener("visibilitychange", handleVisibilityOrResume);
+		document.addEventListener("resume", handleVisibilityOrResume);
+		window.addEventListener("resume", handleVisibilityOrResume);
 
 		return () => {
 			// appLog.debug("[chat-ws:bridge] stopping manager");
-			document.removeEventListener("visibilitychange", handleVisibilityChange);
+			document.removeEventListener("visibilitychange", handleVisibilityOrResume);
+			document.removeEventListener("resume", handleVisibilityOrResume);
+			window.removeEventListener("resume", handleVisibilityOrResume);
 			setActiveRealtimeManager(null);
 			manager.stop({ suppressStatus: true });
 		};

@@ -57,6 +57,7 @@ impl WsState {
     }
 
     async fn shutdown(&self) {
+        crate::ios_background::stop_keep_alive();
         let mut guard = self.inner.lock().await;
         if let Some(conn) = guard.take() {
             #[cfg(debug_assertions)]
@@ -176,6 +177,7 @@ pub async fn ws_connect(
     let (ws_stream, _response) = match connect_async(request).await {
         Ok(pair) => pair,
         Err(error) => {
+            crate::ios_background::stop_keep_alive();
             #[cfg(debug_assertions)]
             eprintln!("[HTTP-WS] connect_async failed: {error}");
             emit(
@@ -195,6 +197,7 @@ pub async fn ws_connect(
         _response.headers().len()
     );
 
+    crate::ios_background::start_keep_alive();
     emit(&app, WsEvent::Open);
 
     let (mut writer, mut reader) = ws_stream.split();
@@ -285,6 +288,7 @@ pub async fn ws_connect(
             #[cfg(debug_assertions)]
             eprintln!("[HTTP-WS] pump exit, cleared connection slot");
         }
+        crate::ios_background::stop_keep_alive();
     });
 
     *ws_state.inner.lock().await = Some(ActiveConnection { sender: tx, pump });
@@ -319,7 +323,20 @@ pub async fn ws_send(
 pub async fn ws_disconnect(ws_state: tauri::State<'_, Arc<WsState>>) -> Result<(), AppError> {
     #[cfg(debug_assertions)]
     eprintln!("[HTTP-WS] ws_disconnect requested");
+    crate::ios_background::stop_keep_alive();
     ws_state.shutdown().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ios_background_start() -> Result<(), AppError> {
+    crate::ios_background::start_keep_alive();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ios_background_stop() -> Result<(), AppError> {
+    crate::ios_background::stop_keep_alive();
     Ok(())
 }
 

@@ -41,11 +41,11 @@ jobs:
 
       - name: Initialize iOS project
         run: |
-          if [ ! -d "src-tauri/gen/apple" ]; then
-            echo "src-tauri/gen/apple not found, initializing iOS project..."
+          if [ ! -f "src-tauri/gen/apple/project.yml" ]; then
+            echo "src-tauri/gen/apple/project.yml not found, initializing iOS project..."
             bun run tauri ios init --ci || bun run tauri ios init
           else
-            echo "src-tauri/gen/apple already exists."
+            echo "src-tauri/gen/apple/project.yml already exists."
           fi
 
       - name: Create unsigned xcconfig

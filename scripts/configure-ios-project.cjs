@@ -70,17 +70,49 @@ try {
   console.log('xcodegen not found or skipped on this platform.');
 }
 
-// 6. Merge src-tauri/Info.plist if PlistBuddy is present
+// 6. Merge src-tauri/Info.plist and ensure UIBackgroundModes in iOS Info.plist
 const rootInfo = path.resolve(__dirname, '../src-tauri/Info.plist');
-const targetInfo = path.join(appleDir, 'free-grind_iOS/Info.plist');
-if (fs.existsSync(rootInfo) && fs.existsSync(targetInfo)) {
-  try {
-    execSync(`/usr/libexec/PlistBuddy -c "Merge ${rootInfo}" "${targetInfo}"`, {
-      stdio: 'inherit',
-    });
-    console.log('Merged src-tauri/Info.plist into iOS Info.plist.');
-  } catch (err) {
-    console.warn('PlistBuddy merge note:', err.message);
+const targetInfos = [
+  path.join(appleDir, 'free-grind_iOS/Info.plist'),
+  path.join(appleDir, 'hybrid-app_iOS/Info.plist'),
+];
+
+for (const targetInfo of targetInfos) {
+  if (fs.existsSync(rootInfo) && fs.existsSync(targetInfo)) {
+    try {
+      execSync(`/usr/libexec/PlistBuddy -c "Merge ${rootInfo}" "${targetInfo}"`, {
+        stdio: 'inherit',
+      });
+      console.log(`Merged src-tauri/Info.plist into ${path.basename(path.dirname(targetInfo))}/Info.plist`);
+    } catch (err) {
+      console.warn('PlistBuddy merge note:', err.message);
+    }
+  }
+
+  // Ensure UIBackgroundModes contains audio, fetch, and processing directly
+  if (fs.existsSync(targetInfo)) {
+    let content = fs.readFileSync(targetInfo, 'utf8');
+    if (!content.includes('UIBackgroundModes')) {
+      const bgModesXml = `\t<key>UIBackgroundModes</key>\n\t<array>\n\t\t<string>audio</string>\n\t\t<string>fetch</string>\n\t\t<string>processing</string>\n\t</array>\n</dict>`;
+      content = content.replace(/<\/dict>/, bgModesXml);
+      fs.writeFileSync(targetInfo, content, 'utf8');
+      console.log(`Injected UIBackgroundModes into ${path.basename(path.dirname(targetInfo))}/Info.plist`);
+    } else {
+      let modified = false;
+      for (const mode of ['audio', 'fetch', 'processing']) {
+        if (!content.includes(`<string>${mode}</string>`)) {
+          content = content.replace(
+            /(<key>UIBackgroundModes<\/key>\s*<array>)/,
+            `$1\n\t\t<string>${mode}</string>`
+          );
+          modified = true;
+        }
+      }
+      if (modified) {
+        fs.writeFileSync(targetInfo, content, 'utf8');
+        console.log(`Updated UIBackgroundModes in ${path.basename(path.dirname(targetInfo))}/Info.plist`);
+      }
+    }
   }
 }
 

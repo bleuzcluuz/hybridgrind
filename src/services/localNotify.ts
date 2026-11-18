@@ -94,7 +94,10 @@ export interface LocalNotifyOptions {
 }
 
 export async function notifyLocal(options: LocalNotifyOptions): Promise<void> {
-	if (options.suppress) {
+	// If the screen is locked or the app is backgrounded (document.hidden === true),
+	// never suppress notifications even if the conversation view was left open.
+	const isScreenLockedOrBackground = typeof document !== "undefined" && document.hidden === true;
+	if (options.suppress && !isScreenLockedOrBackground) {
 		appLog.debug("[notify] suppressed", options.title);
 		return;
 	}

@@ -2,6 +2,7 @@ mod api;
 mod commands;
 mod error;
 mod instance_lock;
+mod ios_background;
 mod state;
 mod storage;
 mod windows_instance;
@@ -161,6 +162,8 @@ pub fn run() {
                 api::websocket::ws_disconnect,
                 api::websocket::ws_status,
                 api::websocket::ws_log_event,
+                api::websocket::ios_background_start,
+                api::websocket::ios_background_stop,
                 commands::fingerprint::check_fingerprint,
                 commands::backup::export_backup_to_file,
                 commands::backup::import_backup_from_file,
@@ -237,6 +240,8 @@ pub fn run() {
                 api::websocket::ws_disconnect,
                 api::websocket::ws_status,
                 api::websocket::ws_log_event,
+                api::websocket::ios_background_start,
+                api::websocket::ios_background_stop,
                 commands::fingerprint::check_fingerprint,
                 commands::backup::export_backup_to_file,
                 commands::backup::import_backup_from_file,
