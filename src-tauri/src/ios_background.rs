@@ -14,11 +14,27 @@ mod ios {
     use std::ffi::c_void;
     use std::os::raw::{c_char, c_long, c_ulong};
     use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+    use std::sync::OnceLock;
 
+    /// `UIBackgroundTaskInvalid` is defined as `0` in UIKit (`UIApplication.h`).
+    const BG_TASK_INVALID: usize = 0;
+
+    /// `BLOCK_IS_GLOBAL` flag (`1 << 28`) in Apple's Blocks ABI (`Block_private.h`).
+    const BLOCK_IS_GLOBAL: i32 = 1 << 28;
+
+    /// `AVAudioSessionCategoryOptionMixWithOthers` (`1 << 0`).
+    const AV_AUDIO_SESSION_CATEGORY_OPTION_MIX_WITH_OTHERS: usize = 1;
+
+    /// `AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation` (`1 << 0`).
+    const AV_AUDIO_SESSION_SET_ACTIVE_OPTION_NOTIFY_OTHERS_ON_DEACTIVATION: usize = 1;
+
+    #[link(name = "objc")]
     extern "C" {
         fn objc_getClass(name: *const c_char) -> *mut c_void;
         fn sel_registerName(name: *const c_char) -> *mut c_void;
         fn objc_msgSend(receiver: *mut c_void, op: *mut c_void, ...) -> *mut c_void;
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
         static _NSConcreteGlobalBlock: c_void;
     }
 
@@ -42,40 +58,101 @@ mod ios {
         descriptor: *const BlockDescriptor,
     }
 
+    // SAFETY: `BlockLiteral` is initialized once in `OnceLock` with pointers to
+    // static global `_NSConcreteGlobalBlock`, a function pointer, and static
+    // `BLOCK_DESCRIPTOR`, and is never mutated afterward.
+    unsafe impl Send for BlockLiteral {}
+    unsafe impl Sync for BlockLiteral {}
+
+    static EXPIRATION_BLOCK: OnceLock<BlockLiteral> = OnceLock::new();
+    static IS_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static BG_TASK_ID: AtomicUsize = AtomicUsize::new(BG_TASK_INVALID);
+    static AUDIO_PLAYER: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+    #[inline]
+    unsafe fn cls(name: &[u8]) -> *mut c_void {
+        objc_getClass(name.as_ptr() as *const c_char)
+    }
+
+    #[inline]
+    unsafe fn sel(name: &[u8]) -> *mut c_void {
+        sel_registerName(name.as_ptr() as *const c_char)
+    }
+
+    #[inline]
+    unsafe fn msg_id(obj: *mut c_void, selector: *mut c_void) -> *mut c_void {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, selector)
+    }
+
+    #[inline]
+    unsafe fn msg_void(obj: *mut c_void, selector: *mut c_void) {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, selector);
+    }
+
+    #[inline]
+    unsafe fn msg_bool(obj: *mut c_void, selector: *mut c_void) -> bool {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(obj, selector)
+    }
+
+    unsafe fn shared_ui_application() -> *mut c_void {
+        let class_ui_app = cls(b"UIApplication\0");
+        if class_ui_app.is_null() {
+            return std::ptr::null_mut();
+        }
+        msg_id(class_ui_app, sel(b"sharedApplication\0"))
+    }
+
+    unsafe fn end_bg_task(task_id: usize) {
+        if task_id == BG_TASK_INVALID {
+            return;
+        }
+        let app = shared_ui_application();
+        if app.is_null() {
+            return;
+        }
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(app, sel(b"endBackgroundTask:\0"), task_id);
+        #[cfg(debug_assertions)]
+        eprintln!("[iOS-BG] Ended UIApplication background task id: {task_id}");
+    }
+
+    unsafe fn shared_audio_session() -> *mut c_void {
+        let class_audio_session = cls(b"AVAudioSession\0");
+        if class_audio_session.is_null() {
+            return std::ptr::null_mut();
+        }
+        msg_id(class_audio_session, sel(b"sharedInstance\0"))
+    }
+
     extern "C" fn on_bg_expired(_block: *mut BlockLiteral) {
         #[cfg(debug_assertions)]
         eprintln!("[iOS-BG] UIApplication background task expired by OS");
-        let task_id = BG_TASK_ID.swap(usize::MAX, Ordering::SeqCst);
-        if task_id != usize::MAX {
+        let task_id = BG_TASK_ID.swap(BG_TASK_INVALID, Ordering::SeqCst);
+        if task_id != BG_TASK_INVALID {
             unsafe {
-                let class_ui_app = objc_getClass(b"UIApplication\0".as_ptr() as *const c_char);
-                if !class_ui_app.is_null() {
-                    let sel_shared_app = sel_registerName(b"sharedApplication\0".as_ptr() as *const c_char);
-                    let sel_end_bg = sel_registerName(b"endBackgroundTask:\0".as_ptr() as *const c_char);
-                    let msg_no_args: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                        std::mem::transmute(objc_msgSend as *const ());
-                    let app = msg_no_args(class_ui_app, sel_shared_app);
-                    if !app.is_null() {
-                        let msg_end: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) =
-                            std::mem::transmute(objc_msgSend as *const ());
-                        msg_end(app, sel_end_bg, task_id);
-                    }
-                }
+                let pool = objc_autoreleasePoolPush();
+                end_bg_task(task_id);
+                objc_autoreleasePoolPop(pool);
             }
         }
     }
 
-    static EXPIRATION_BLOCK: BlockLiteral = BlockLiteral {
-        isa: unsafe { &_NSConcreteGlobalBlock as *const _ },
-        flags: 0x30000000, // BLOCK_IS_GLOBAL
-        reserved: 0,
-        invoke: on_bg_expired,
-        descriptor: &BLOCK_DESCRIPTOR,
-    };
-
-    static IS_ACTIVE: AtomicBool = AtomicBool::new(false);
-    static BG_TASK_ID: AtomicUsize = AtomicUsize::new(usize::MAX);
-    static AUDIO_PLAYER: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    fn expiration_block() -> *const BlockLiteral {
+        EXPIRATION_BLOCK.get_or_init(|| BlockLiteral {
+            isa: unsafe { std::ptr::addr_of!(_NSConcreteGlobalBlock) },
+            flags: BLOCK_IS_GLOBAL,
+            reserved: 0,
+            invoke: on_bg_expired,
+            descriptor: &BLOCK_DESCRIPTOR,
+        }) as *const BlockLiteral
+    }
 
     /// Builds a minimal 8000Hz 16-bit mono PCM WAV buffer of silence (~0.05s).
     fn build_silent_wav() -> Vec<u8> {
@@ -86,12 +163,12 @@ mod ios {
         wav.extend_from_slice(b"WAVE");
         wav.extend_from_slice(b"fmt ");
         wav.extend_from_slice(&16u32.to_le_bytes()); // Subchunk1Size
-        wav.extend_from_slice(&1u16.to_le_bytes());  // PCM
-        wav.extend_from_slice(&1u16.to_le_bytes());  // Mono
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // Mono
         wav.extend_from_slice(&8000u32.to_le_bytes()); // 8kHz
         wav.extend_from_slice(&16000u32.to_le_bytes()); // ByteRate: 8000 * 1 * 2
-        wav.extend_from_slice(&2u16.to_le_bytes());   // BlockAlign: 1 * 2
-        wav.extend_from_slice(&16u16.to_le_bytes());  // BitsPerSample: 16
+        wav.extend_from_slice(&2u16.to_le_bytes()); // BlockAlign: 1 * 2
+        wav.extend_from_slice(&16u16.to_le_bytes()); // BitsPerSample: 16
         wav.extend_from_slice(b"data");
         wav.extend_from_slice(&pcm_len.to_le_bytes());
         wav.resize(44 + pcm_len as usize, 0u8);
@@ -109,114 +186,133 @@ mod ios {
         eprintln!("[iOS-BG] Activating background keep-alive helper for Grindr WebSocket...");
 
         unsafe {
+            let pool = objc_autoreleasePoolPush();
+
             // 1. Begin UIApplication background task
-            let class_ui_app = objc_getClass(b"UIApplication\0".as_ptr() as *const c_char);
-            if !class_ui_app.is_null() {
-                let sel_shared_app = sel_registerName(b"sharedApplication\0".as_ptr() as *const c_char);
-                let sel_begin_bg = sel_registerName(b"beginBackgroundTaskWithExpirationHandler:\0".as_ptr() as *const c_char);
-                let msg_no_args: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let app = msg_no_args(class_ui_app, sel_shared_app);
-                if !app.is_null() {
-                    let msg_begin_bg: unsafe extern "C" fn(*mut c_void, *mut c_void, *const BlockLiteral) -> usize =
-                        std::mem::transmute(objc_msgSend as *const ());
-                    let task_id = msg_begin_bg(app, sel_begin_bg, &EXPIRATION_BLOCK);
-                    BG_TASK_ID.store(task_id, Ordering::SeqCst);
-                    #[cfg(debug_assertions)]
-                    eprintln!("[iOS-BG] Started UIApplication background task id: {task_id}");
+            let app = shared_ui_application();
+            if !app.is_null() {
+                let msg_begin_bg: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    *const BlockLiteral,
+                ) -> usize = std::mem::transmute(objc_msgSend as *const ());
+                let task_id = msg_begin_bg(
+                    app,
+                    sel(b"beginBackgroundTaskWithExpirationHandler:\0"),
+                    expiration_block(),
+                );
+                let prev_task = BG_TASK_ID.swap(task_id, Ordering::SeqCst);
+                if prev_task != BG_TASK_INVALID && prev_task != task_id {
+                    end_bg_task(prev_task);
                 }
+                #[cfg(debug_assertions)]
+                eprintln!("[iOS-BG] Started UIApplication background task id: {task_id}");
             }
 
             // 2. Configure silent AVAudioSession (Playback + MixWithOthers)
-            let class_audio_session = objc_getClass(b"AVAudioSession\0".as_ptr() as *const c_char);
-            if !class_audio_session.is_null() {
-                let sel_shared_instance = sel_registerName(b"sharedInstance\0".as_ptr() as *const c_char);
-                let msg_no_args: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let session = msg_no_args(class_audio_session, sel_shared_instance);
-                if !session.is_null() {
-                    let class_nsstring = objc_getClass(b"NSString\0".as_ptr() as *const c_char);
-                    let sel_str_utf8 = sel_registerName(b"stringWithUTF8String:\0".as_ptr() as *const c_char);
-                    let msg_str: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char) -> *mut c_void =
-                        std::mem::transmute(objc_msgSend as *const ());
-                    let category_str = msg_str(
+            let session = shared_audio_session();
+            if !session.is_null() {
+                let class_nsstring = cls(b"NSString\0");
+                let category_str = if !class_nsstring.is_null() {
+                    let msg_str: unsafe extern "C" fn(
+                        *mut c_void,
+                        *mut c_void,
+                        *const c_char,
+                    ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
+                    msg_str(
                         class_nsstring,
-                        sel_str_utf8,
+                        sel(b"stringWithUTF8String:\0"),
                         b"AVAudioSessionCategoryPlayback\0".as_ptr() as *const c_char,
+                    )
+                } else {
+                    std::ptr::null_mut()
+                };
+
+                if !category_str.is_null() {
+                    let mut err: *mut c_void = std::ptr::null_mut();
+                    let msg_set_cat: unsafe extern "C" fn(
+                        *mut c_void,
+                        *mut c_void,
+                        *mut c_void,
+                        usize,
+                        *mut *mut c_void,
+                    ) -> bool = std::mem::transmute(objc_msgSend as *const ());
+                    let _cat_ok = msg_set_cat(
+                        session,
+                        sel(b"setCategory:withOptions:error:\0"),
+                        category_str,
+                        AV_AUDIO_SESSION_CATEGORY_OPTION_MIX_WITH_OTHERS,
+                        &mut err,
                     );
 
-                    let sel_set_category = sel_registerName(b"setCategory:withOptions:error:\0".as_ptr() as *const c_char);
-                    // AVAudioSessionCategoryOptionMixWithOthers = 1 (1 << 0)
-                    let options: usize = 1;
-                    let mut err: *mut c_void = std::ptr::null_mut();
-                    let msg_set_cat: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, usize, *mut *mut c_void) -> bool =
-                        std::mem::transmute(objc_msgSend as *const ());
-                    let cat_ok = msg_set_cat(session, sel_set_category, category_str, options, &mut err);
-
-                    let sel_set_active = sel_registerName(b"setActive:error:\0".as_ptr() as *const c_char);
-                    let msg_set_act: unsafe extern "C" fn(*mut c_void, *mut c_void, bool, *mut *mut c_void) -> bool =
-                        std::mem::transmute(objc_msgSend as *const ());
-                    let act_ok = msg_set_act(session, sel_set_active, true, &mut err);
+                    let msg_set_act: unsafe extern "C" fn(
+                        *mut c_void,
+                        *mut c_void,
+                        bool,
+                        *mut *mut c_void,
+                    ) -> bool = std::mem::transmute(objc_msgSend as *const ());
+                    let _act_ok =
+                        msg_set_act(session, sel(b"setActive:error:\0"), true, &mut err);
 
                     #[cfg(debug_assertions)]
-                    eprintln!("[iOS-BG] AVAudioSession setCategory={cat_ok}, setActive={act_ok}");
+                    eprintln!("[iOS-BG] AVAudioSession setCategory={_cat_ok}, setActive={_act_ok}");
                 }
             }
 
             // 3. Start silent, zero-volume AVAudioPlayer
-            let class_player = objc_getClass(b"AVAudioPlayer\0".as_ptr() as *const c_char);
-            let class_nsdata = objc_getClass(b"NSData\0".as_ptr() as *const c_char);
+            let class_player = cls(b"AVAudioPlayer\0");
+            let class_nsdata = cls(b"NSData\0");
             if !class_player.is_null() && !class_nsdata.is_null() {
                 let silent_wav = build_silent_wav();
-                let sel_data_bytes = sel_registerName(b"dataWithBytes:length:\0".as_ptr() as *const c_char);
-                let msg_data: unsafe extern "C" fn(*mut c_void, *mut c_void, *const u8, usize) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let ns_data = msg_data(class_nsdata, sel_data_bytes, silent_wav.as_ptr(), silent_wav.len());
+                let msg_data: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    *const u8,
+                    usize,
+                ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
+                let ns_data = msg_data(
+                    class_nsdata,
+                    sel(b"dataWithBytes:length:\0"),
+                    silent_wav.as_ptr(),
+                    silent_wav.len(),
+                );
 
-                let sel_alloc = sel_registerName(b"alloc\0".as_ptr() as *const c_char);
-                let msg_no_args: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let raw_player = msg_no_args(class_player, sel_alloc);
-
-                let sel_init_data = sel_registerName(b"initWithData:error:\0".as_ptr() as *const c_char);
+                let raw_player = msg_id(class_player, sel(b"alloc\0"));
                 let mut err: *mut c_void = std::ptr::null_mut();
-                let msg_init: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let player = msg_init(raw_player, sel_init_data, ns_data, &mut err);
+                let msg_init: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    *mut c_void,
+                    *mut *mut c_void,
+                ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
+                let player = msg_init(raw_player, sel(b"initWithData:error:\0"), ns_data, &mut err);
 
                 if !player.is_null() {
                     // Loop indefinitely (-1)
-                    let sel_set_loops = sel_registerName(b"setNumberOfLoops:\0".as_ptr() as *const c_char);
                     let msg_set_loops: unsafe extern "C" fn(*mut c_void, *mut c_void, c_long) =
                         std::mem::transmute(objc_msgSend as *const ());
-                    msg_set_loops(player, sel_set_loops, -1);
+                    msg_set_loops(player, sel(b"setNumberOfLoops:\0"), -1);
 
                     // Zero volume
-                    let sel_set_volume = sel_registerName(b"setVolume:\0".as_ptr() as *const c_char);
                     let msg_set_vol: unsafe extern "C" fn(*mut c_void, *mut c_void, f32) =
                         std::mem::transmute(objc_msgSend as *const ());
-                    msg_set_vol(player, sel_set_volume, 0.0f32);
+                    msg_set_vol(player, sel(b"setVolume:\0"), 0.0f32);
 
-                    let sel_prep = sel_registerName(b"prepareToPlay\0".as_ptr() as *const c_char);
-                    let msg_bool: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool =
-                        std::mem::transmute(objc_msgSend as *const ());
-                    let _ = msg_bool(player, sel_prep);
-
-                    let sel_play = sel_registerName(b"play\0".as_ptr() as *const c_char);
-                    let play_ok = msg_bool(player, sel_play);
+                    let _ = msg_bool(player, sel(b"prepareToPlay\0"));
+                    let _play_ok = msg_bool(player, sel(b"play\0"));
 
                     let old_player = AUDIO_PLAYER.swap(player, Ordering::SeqCst);
                     if !old_player.is_null() {
-                        let sel_stop = sel_registerName(b"stop\0".as_ptr() as *const c_char);
-                        let sel_rel = sel_registerName(b"release\0".as_ptr() as *const c_char);
-                        let _ = msg_no_args(old_player, sel_stop);
-                        let _ = msg_no_args(old_player, sel_rel);
+                        msg_void(old_player, sel(b"stop\0"));
+                        msg_void(old_player, sel(b"release\0"));
                     }
 
                     #[cfg(debug_assertions)]
-                    eprintln!("[iOS-BG] Silent AVAudioPlayer started (playing={play_ok})");
+                    eprintln!("[iOS-BG] Silent AVAudioPlayer started (playing={_play_ok})");
                 }
             }
+
+            objc_autoreleasePoolPop(pool);
         }
     }
 
@@ -229,53 +325,42 @@ mod ios {
         eprintln!("[iOS-BG] Deactivating background keep-alive helper for Grindr WebSocket...");
 
         unsafe {
+            let pool = objc_autoreleasePoolPush();
+
             // 1. Stop and release audio player
             let player = AUDIO_PLAYER.swap(std::ptr::null_mut(), Ordering::SeqCst);
             if !player.is_null() {
-                let sel_stop = sel_registerName(b"stop\0".as_ptr() as *const c_char);
-                let sel_rel = sel_registerName(b"release\0".as_ptr() as *const c_char);
-                let msg_no_args: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let _ = msg_no_args(player, sel_stop);
-                let _ = msg_no_args(player, sel_rel);
+                msg_void(player, sel(b"stop\0"));
+                msg_void(player, sel(b"release\0"));
             }
 
-            // 2. Deactivate audio session (with notify others)
-            let class_audio_session = objc_getClass(b"AVAudioSession\0".as_ptr() as *const c_char);
-            if !class_audio_session.is_null() {
-                let sel_shared_instance = sel_registerName(b"sharedInstance\0".as_ptr() as *const c_char);
-                let msg_no_args: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let session = msg_no_args(class_audio_session, sel_shared_instance);
-                if !session.is_null() {
-                    let sel_deact = sel_registerName(b"setActive:withOptions:error:\0".as_ptr() as *const c_char);
-                    // AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation = 1
-                    let mut err: *mut c_void = std::ptr::null_mut();
-                    let msg_deact: unsafe extern "C" fn(*mut c_void, *mut c_void, bool, usize, *mut *mut c_void) -> bool =
-                        std::mem::transmute(objc_msgSend as *const ());
-                    msg_deact(session, sel_deact, false, 1, &mut err);
-                }
+            // 2. Deactivate audio session (notify other audio apps)
+            let session = shared_audio_session();
+            if !session.is_null() {
+                let mut err: *mut c_void = std::ptr::null_mut();
+                let msg_deact: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    bool,
+                    usize,
+                    *mut *mut c_void,
+                ) -> bool = std::mem::transmute(objc_msgSend as *const ());
+                let _ = msg_deact(
+                    session,
+                    sel(b"setActive:withOptions:error:\0"),
+                    false,
+                    AV_AUDIO_SESSION_SET_ACTIVE_OPTION_NOTIFY_OTHERS_ON_DEACTIVATION,
+                    &mut err,
+                );
             }
 
             // 3. End UIApplication background task
-            let task_id = BG_TASK_ID.swap(usize::MAX, Ordering::SeqCst);
-            if task_id != usize::MAX {
-                let class_ui_app = objc_getClass(b"UIApplication\0".as_ptr() as *const c_char);
-                if !class_ui_app.is_null() {
-                    let sel_shared_app = sel_registerName(b"sharedApplication\0".as_ptr() as *const c_char);
-                    let sel_end_bg = sel_registerName(b"endBackgroundTask:\0".as_ptr() as *const c_char);
-                    let msg_no_args: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                        std::mem::transmute(objc_msgSend as *const ());
-                    let app = msg_no_args(class_ui_app, sel_shared_app);
-                    if !app.is_null() {
-                        let msg_end: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) =
-                            std::mem::transmute(objc_msgSend as *const ());
-                        msg_end(app, sel_end_bg, task_id);
-                        #[cfg(debug_assertions)]
-                        eprintln!("[iOS-BG] Ended UIApplication background task id: {task_id}");
-                    }
-                }
+            let task_id = BG_TASK_ID.swap(BG_TASK_INVALID, Ordering::SeqCst);
+            if task_id != BG_TASK_INVALID {
+                end_bg_task(task_id);
             }
+
+            objc_autoreleasePoolPop(pool);
         }
     }
 }
