@@ -42,18 +42,25 @@ function detectLocalNotifySupported(): boolean {
 		cachedIsSupported = p === "macos" || p === "windows" || p === "linux" || p === "ios";
 	} catch (error) {
 		appLog.warn("[notify] platform() failed", error);
-		cachedIsSupported = false;
+		const isAndroid = typeof window !== "undefined" && Boolean((window as unknown as { FreeGrindBridge?: unknown }).FreeGrindBridge);
+		cachedIsSupported = !isAndroid;
 	}
 	return cachedIsSupported;
 }
 
-async function ensurePermission(): Promise<boolean> {
+export async function ensurePermission(): Promise<boolean> {
 	if (inFlightPermission) return inFlightPermission;
 	inFlightPermission = (async () => {
 		try {
-			const already = await isPermissionGranted();
+			let already = false;
+			try {
+				already = await isPermissionGranted();
+			} catch (err) {
+				appLog.warn("[notify] isPermissionGranted check failed", err);
+			}
 			appLog.debug("[notify] isPermissionGranted ->", already);
 			if (already) return true;
+
 			appLog.debug("[notify] requesting permission");
 			const result = await requestPermission();
 			appLog.debug("[notify] requestPermission ->", result);
@@ -133,6 +140,11 @@ export async function notifyLocal(options: LocalNotifyOptions): Promise<void> {
  */
 export async function clearChatNotifications(conversationId: string): Promise<void> {
 	if (!conversationId) return;
+
+	// Never dismiss active notifications while the device is locked or app is backgrounded
+	if (typeof document !== "undefined" && document.hidden === true) {
+		return;
+	}
 
 	const bridge = (
 		window as unknown as {

@@ -69,6 +69,7 @@ import {
 	isForegroundNotificationsEnabled,
 	isTapNotificationsEnabled,
 } from "../utils/notificationSettings";
+import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 import { notifyLocal, clearChatNotifications, primeLocalNotifications } from "../services/localNotify";
 
 let cachedIsAndroid: boolean | null = null;
@@ -370,10 +371,32 @@ export function ChatRealtimeBridge() {
 		};
 	}, []);
 
-	// Prime native notification permissions on startup so the OS prompt appears
-	// before the first incoming message/tap arrives.
+	// Explicitly await isPermissionGranted() / requestPermission() on startup on iOS
+	// so iOS triggers the native permission prompt before the first message/tap arrives.
 	useEffect(() => {
-		void primeLocalNotifications();
+		let cancelled = false;
+		const initNotifications = async () => {
+			if (!isTauriRuntime()) return;
+			try {
+				let granted = false;
+				try {
+					granted = await isPermissionGranted();
+				} catch (err) {
+					appLog.warn("[chat-ws:bridge] isPermissionGranted check failed", err);
+				}
+				if (!granted && !cancelled) {
+					appLog.debug("[chat-ws:bridge] requesting notification permission on startup");
+					const res = await requestPermission();
+					appLog.debug("[chat-ws:bridge] requestPermission result:", res);
+				}
+			} catch (error) {
+				appLog.warn("[chat-ws:bridge] failed to initialize notification permissions on startup", error);
+			}
+		};
+		void initNotifications();
+		return () => {
+			cancelled = true;
+		};
 	}, []);
 
 	const userIdRef = useRef<number | null>(userId);
@@ -942,6 +965,9 @@ export function ChatRealtimeBridge() {
 								).catch((err) => {
 									appLog.warn("[chat-ws:bridge] failed to increment unread", err);
 								});
+								triggerIncomingMessageNotification(m);
+							} else if (isScreenLockedOrBackground) {
+								// Even if a chat thread was left open before locking, fire notification while document.hidden === true
 								triggerIncomingMessageNotification(m);
 							}
 						}

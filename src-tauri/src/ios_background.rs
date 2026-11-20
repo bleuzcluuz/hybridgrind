@@ -154,9 +154,9 @@ mod ios {
         }) as *const BlockLiteral
     }
 
-    /// Builds a minimal 8000Hz 16-bit mono PCM WAV buffer of silence (~0.05s).
+    /// Builds a minimal 8000Hz 16-bit mono PCM WAV buffer of silence (~1.0s).
     fn build_silent_wav() -> Vec<u8> {
-        let pcm_len = 800u32;
+        let pcm_len = 16000u32;
         let mut wav = Vec::with_capacity(44 + pcm_len as usize);
         wav.extend_from_slice(b"RIFF");
         wav.extend_from_slice(&(36 + pcm_len).to_le_bytes());
@@ -293,10 +293,10 @@ mod ios {
                         std::mem::transmute(objc_msgSend as *const ());
                     msg_set_loops(player, sel(b"setNumberOfLoops:\0"), -1);
 
-                    // Zero volume
+                    // Volume: 0.01 (barely audible silence, keeps CoreAudio/AVAudioSession active without OS suspension)
                     let msg_set_vol: unsafe extern "C" fn(*mut c_void, *mut c_void, f32) =
                         std::mem::transmute(objc_msgSend as *const ());
-                    msg_set_vol(player, sel(b"setVolume:\0"), 0.0f32);
+                    msg_set_vol(player, sel(b"setVolume:\0"), 0.01f32);
 
                     let _ = msg_bool(player, sel(b"prepareToPlay\0"));
                     let _play_ok = msg_bool(player, sel(b"play\0"));

@@ -3033,7 +3033,8 @@ export function ChatPage() {
 
 				const text = getMessagePreviewLabel(latestMessage, t);
 				const isMine = userId != null && Number(latestMessage.senderId) === Number(userId);
-				const isActive = selectedConversationIdRef.current === conversation.data.conversationId;
+				const isScreenLockedOrBackground = typeof document !== "undefined" && document.hidden === true;
+				const isActive = !isScreenLockedOrBackground && selectedConversationIdRef.current === conversation.data.conversationId;
 
 				if (isActive && !isMine) {
  				void service

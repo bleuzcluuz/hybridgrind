@@ -10,7 +10,8 @@
 			"identifier": "opener:allow-open-url",
 			"allow": [
 				{ "url": "geo:*" },
-				{ "url": "https://www.google.com/maps/*" }
+				{ "url": "https://www.google.com/maps/*" },
+				{ "url": "https://maps.apple.com/*" }
 			]
 		},
 		"notification:default",
@@ -51,7 +52,13 @@
 				{ "url": "https://*.grindr.com/*" },
 				{ "url": "https://*.grindr.io/*" },
 				{ "url": "https://*.cloudfront.net/*" },
-				{ "url": "https://*.amazonaws.com/*" }
+				{ "url": "https://*.amazonaws.com/*" },
+				{ "url": "https://*.tile.openstreetmap.org/*" },
+				{ "url": "https://*.openstreetmap.org/*" },
+				{ "url": "https://*.cartocdn.com/*" },
+				{ "url": "https://*.mapbox.com/*" },
+				{ "url": "https://maps.googleapis.com/*" },
+				{ "url": "https://*.gstatic.com/*" }
 			]
 		},
 		"sql:default",
