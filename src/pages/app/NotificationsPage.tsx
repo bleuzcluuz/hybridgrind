@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Bell, Flame, MessageCircle } from "lucide-react";
+import toast from "react-hot-toast";
 import { BackToSettings } from "../../components/BackToSettings";
 import { ToggleRow } from "../../components/ui/toggle-row";
 import { useTranslation } from "react-i18next";
 import { useSettingsHighlight } from "../../hooks/useSettingsHighlight";
+import { testLocalNotification } from "../../services/localNotify";
 import {
 	CHAT_NOTIFICATIONS_ENABLED_KEY,
 	FOREGROUND_NOTIFICATIONS_ENABLED_KEY,
@@ -75,6 +77,24 @@ export function NotificationsPage() {
 							setFlag(FOREGROUND_NOTIFICATIONS_ENABLED_KEY, checked);
 						}}
 					/>
+				</div>
+
+				<div className="flex justify-center pt-1">
+					<button
+						type="button"
+						onClick={async () => {
+							const ok = await testLocalNotification();
+							if (ok) {
+								toast.success(t("notifications_page.test_sent", { defaultValue: "Test notification sent" }));
+							} else {
+								toast.error(t("notifications_page.test_failed", { defaultValue: "Failed to send notification" }));
+							}
+						}}
+						className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-card)] px-4 py-2.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--text)] active:scale-[0.98]"
+					>
+						<Bell className="h-4 w-4 text-[var(--accent)]" />
+						{t("notifications_page.test_button", { defaultValue: "Test Notification" })}
+					</button>
 				</div>
 			</div>
 		</section>

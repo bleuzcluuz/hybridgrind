@@ -179,3 +179,106 @@ jobs:
           path: HybridGrind-unsigned.ipa
           retention-days: 14
           if-no-files-found: error
+
+      - name: Publish to SideStore feed repository
+        if: github.ref == 'refs/heads/main'
+        env:
+          SIDESTORE_FEED_TOKEN: ${{ secrets.SIDESTORE_FEED_TOKEN }}
+        run: |
+          if [ -z "$SIDESTORE_FEED_TOKEN" ]; then
+            echo "SIDESTORE_FEED_TOKEN secret is not set, skipping SideStore feed publication."
+            exit 0
+          fi
+
+          FEED_REPO="bleuzcluuz/hybridgrind-feed"
+          IPA_FILE="HybridGrind-unsigned.ipa"
+          VERSION="0.5.4"
+
+          if [ ! -f "$IPA_FILE" ]; then
+            echo "Error: $IPA_FILE not found!"
+            exit 1
+          fi
+
+          IPA_SIZE=$(stat -f%z "$IPA_FILE" 2>/dev/null || stat -c%s "$IPA_FILE")
+          echo "IPA Size: $IPA_SIZE bytes"
+          ISO_DATE=$(date -u +"%Y-%m-%d")
+
+          export GH_TOKEN="$SIDESTORE_FEED_TOKEN"
+
+          # 1. Upload HybridGrind-unsigned.ipa to rolling latest release in bleuzcluuz/hybridgrind-feed
+          echo "Uploading $IPA_FILE to rolling latest release in $FEED_REPO..."
+          if ! gh release view latest --repo "$FEED_REPO" >/dev/null 2>&1; then
+            echo "Creating initial latest release..."
+            gh release create latest "$IPA_FILE" \
+              --repo "$FEED_REPO" \
+              --title "Latest Release" \
+              --notes "Automated rolling release for SideStore feed (Commit: ${{ github.sha }})"
+          else
+            echo "Release 'latest' exists, uploading/overwriting $IPA_FILE asset..."
+            gh release upload latest "$IPA_FILE" --repo "$FEED_REPO" --clobber
+          fi
+
+          # 2. Clone bleuzcluuz/hybridgrind-feed, update source.json and icon.png, and push to main
+          echo "Cloning $FEED_REPO to update feed metadata..."
+          FEED_CLONE_DIR="$RUNNER_TEMP/hybridgrind-feed"
+          rm -rf "$FEED_CLONE_DIR"
+          git clone "https://x-access-token:${SIDESTORE_FEED_TOKEN}@github.com/${FEED_REPO}.git" "$FEED_CLONE_DIR"
+
+          cd "$FEED_CLONE_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # Copy icon
+          cp "$GITHUB_WORKSPACE/src-tauri/icons/icon.png" "$FEED_CLONE_DIR/icon.png"
+
+          # Generate source.json
+          cat << EOF > source.json
+          {
+            "name": "Hybrid Grind",
+            "identifier": "com.personal.hybridgrind.source",
+            "sourceURL": "https://raw.githubusercontent.com/bleuzcluuz/hybridgrind-feed/main/source.json",
+            "apps": [
+              {
+                "name": "Hybrid Grind",
+                "bundleIdentifier": "com.personal.hybridgrind",
+                "developerName": "HybridGrind",
+                "subtitle": "Grindr Client with privacy features",
+                "localizedDescription": "Hybrid Grind client for iOS with OpenGrind network core.",
+                "iconURL": "https://raw.githubusercontent.com/bleuzcluuz/hybridgrind-feed/main/icon.png",
+                "tintColor": "#f5a623",
+                "version": "$VERSION",
+                "buildVersion": "$VERSION",
+                "versionDate": "$ISO_DATE",
+                "versionDescription": "Automated build $VERSION (${{ github.sha }})",
+                "downloadURL": "https://github.com/bleuzcluuz/hybridgrind-feed/releases/download/latest/HybridGrind-unsigned.ipa",
+                "size": $IPA_SIZE,
+                "minOSVersion": "14.0",
+                "versions": [
+                  {
+                    "version": "$VERSION",
+                    "buildVersion": "$VERSION",
+                    "date": "$ISO_DATE",
+                    "localizedDescription": "Automated build $VERSION (${{ github.sha }})",
+                    "downloadURL": "https://github.com/bleuzcluuz/hybridgrind-feed/releases/download/latest/HybridGrind-unsigned.ipa",
+                    "size": $IPA_SIZE,
+                    "minOSVersion": "14.0"
+                  }
+                ]
+              }
+            ],
+            "news": []
+          }
+          EOF
+
+          if command -v jq >/dev/null 2>&1; then
+            jq . source.json > source.json.tmp && mv source.json.tmp source.json
+          fi
+
+          git add icon.png source.json
+          if git diff --staged --quiet; then
+            echo "No changes in feed files to commit."
+          else
+            git commit -m "chore: update SideStore feed for build $VERSION (${{ github.sha }})"
+            git push origin main
+            echo "Successfully updated SideStore feed in $FEED_REPO."
+          fi

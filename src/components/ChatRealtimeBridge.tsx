@@ -69,8 +69,7 @@ import {
 	isForegroundNotificationsEnabled,
 	isTapNotificationsEnabled,
 } from "../utils/notificationSettings";
-import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
-import { notifyLocal, clearChatNotifications, primeLocalNotifications } from "../services/localNotify";
+import { notifyLocal, clearChatNotifications } from "../services/localNotify";
 
 let cachedIsAndroid: boolean | null = null;
 function isAndroidRuntime(): boolean {
@@ -371,33 +370,6 @@ export function ChatRealtimeBridge() {
 		};
 	}, []);
 
-	// Explicitly await isPermissionGranted() / requestPermission() on startup on iOS
-	// so iOS triggers the native permission prompt before the first message/tap arrives.
-	useEffect(() => {
-		let cancelled = false;
-		const initNotifications = async () => {
-			if (!isTauriRuntime()) return;
-			try {
-				let granted = false;
-				try {
-					granted = await isPermissionGranted();
-				} catch (err) {
-					appLog.warn("[chat-ws:bridge] isPermissionGranted check failed", err);
-				}
-				if (!granted && !cancelled) {
-					appLog.debug("[chat-ws:bridge] requesting notification permission on startup");
-					const res = await requestPermission();
-					appLog.debug("[chat-ws:bridge] requestPermission result:", res);
-				}
-			} catch (error) {
-				appLog.warn("[chat-ws:bridge] failed to initialize notification permissions on startup", error);
-			}
-		};
-		void initNotifications();
-		return () => {
-			cancelled = true;
-		};
-	}, []);
 
 	const userIdRef = useRef<number | null>(userId);
 	useEffect(() => {
@@ -955,7 +927,9 @@ export function ChatRealtimeBridge() {
 							const isViewingThisChat =
 								!isScreenLockedOrBackground &&
 								isAppForeground() &&
-								(path === `/app/chat/${m.conversationId}` ||
+								(path === `/chat/${m.conversationId}` ||
+									path.startsWith(`/chat/${m.conversationId}/`) ||
+									path === `/app/chat/${m.conversationId}` ||
 									path.startsWith(`/app/chat/${m.conversationId}/`));
 							if (!isViewingThisChat) {
 								await incrementUnreadCountForProfile(

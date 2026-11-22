@@ -101,10 +101,7 @@ export interface LocalNotifyOptions {
 }
 
 export async function notifyLocal(options: LocalNotifyOptions): Promise<void> {
-	// If the screen is locked or the app is backgrounded (document.hidden === true),
-	// never suppress notifications even if the conversation view was left open.
-	const isScreenLockedOrBackground = typeof document !== "undefined" && document.hidden === true;
-	if (options.suppress && !isScreenLockedOrBackground) {
+	if (options.suppress) {
 		appLog.debug("[notify] suppressed", options.title);
 		return;
 	}
@@ -127,6 +124,31 @@ export async function notifyLocal(options: LocalNotifyOptions): Promise<void> {
 		});
 	} catch (error) {
 		appLog.warn("[notify] sendNotification failed", error);
+	}
+}
+
+/**
+ * Fires a test notification to immediately verify banner and sound delivery on iOS / Desktop.
+ */
+export async function testLocalNotification(): Promise<boolean> {
+	if (!detectLocalNotifySupported()) {
+		return false;
+	}
+	const granted = await ensurePermission();
+	if (!granted) {
+		return false;
+	}
+	try {
+		sendNotification({
+			title: "HybridGrind Test",
+			body: "Banner and sound delivery verified!",
+			icon: APP_ICON_NAME,
+			sound: "default",
+		});
+		return true;
+	} catch (error) {
+		appLog.warn("[notify] test notification failed", error);
+		return false;
 	}
 }
 

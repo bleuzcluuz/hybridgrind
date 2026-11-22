@@ -59,6 +59,7 @@ import { hasCompletedOnboarding } from "./utils/onboardingStorage";
 import { getLastSeenAnnouncementVersion, markAnnouncementSeen } from "./utils/announcementStorage";
 import { VERSION_ANNOUNCEMENTS } from "./data/versionAnnouncements";
 import { useRenderPhase } from "./hooks/useRenderPhase";
+import { primeLocalNotifications } from "./services/localNotify";
 
 function ErrorPage() {
 	const { t } = useTranslation();
@@ -149,6 +150,10 @@ const CURRENT_APP_VERSION = import.meta.env.VITE_APP_VERSION;
 const PENDING_ANNOUNCEMENT = VERSION_ANNOUNCEMENTS.find((a) => a.version === CURRENT_APP_VERSION) ?? null;
 
 export default function App() {
+	useEffect(() => {
+		void primeLocalNotifications();
+	}, []);
+
 	const [showOnboarding, setShowOnboarding] = useState(() => !hasCompletedOnboarding());
 	const [showAnnouncement, setShowAnnouncement] = useState(
 		() => !showOnboarding && !!PENDING_ANNOUNCEMENT && getLastSeenAnnouncementVersion() !== CURRENT_APP_VERSION,

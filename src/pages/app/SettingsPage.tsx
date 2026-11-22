@@ -52,6 +52,7 @@ import { getThumbImageUrl } from "../../utils/media";
 import { getSavedAccountProfile, removeSavedAccountProfile } from "../../services/savedAccountProfiles";
 import { isAndroid } from "../../services/saveMedia";
 import { useSettingsSearchIndex } from "../../data/settingsSearchIndex";
+import { testLocalNotification } from "../../services/localNotify";
 
 const PUSH_TOKEN_STORAGE_KEY = "fg-fcm-token";
 const PUSH_TOKEN_SYNCED_STORAGE_KEY = "fg-fcm-token-synced";
@@ -733,6 +734,30 @@ export function SettingsPage() {
 								t("settings.api_inspector"),
 								t("settings.api_inspector_desc"),
 							)}
+							<div className="flex w-full items-center justify-between gap-3 px-4 py-3.5">
+								<div className="flex items-center gap-3 min-w-0">
+									<div className="rounded-2xl bg-blue-500/15 p-2.5 shrink-0 text-blue-400">
+										<Bell className="h-5 w-5" />
+									</div>
+									<div className="min-w-0 flex-1">
+										<p className="text-sm font-semibold leading-snug">Test Notification</p>
+										<p className="text-xs text-[var(--text-muted)] mt-0.5">Verify banner and sound delivery immediately.</p>
+									</div>
+								</div>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									onClick={async () => {
+										const ok = await testLocalNotification();
+										if (ok) toast.success("Test notification sent");
+										else toast.error("Failed to send notification");
+									}}
+									className="text-xs shrink-0"
+								>
+									Test
+								</Button>
+							</div>
 							{isAndroid() && (
 							<div className="p-4 sm:p-5">
 								<div className="flex items-start gap-3">
