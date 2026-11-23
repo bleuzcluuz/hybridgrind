@@ -15,7 +15,7 @@ use std::sync::Arc;
 use futures_util::{SinkExt, StreamExt};
 use http::Request;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter};\r\nuse tauri_plugin_notification::NotificationExt;
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::{connect_async, tungstenite::protocol::Message};
@@ -70,6 +70,62 @@ impl WsState {
             // Abort as a fallback only if it's still hanging.
             conn.pump.abort();
         }
+    }
+}
+
+fn maybe_notify_native_from_ws(app: &AppHandle, raw_json: &str) {
+    #[cfg(target_os = "ios")]
+    {
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(raw_json) else {
+            return;
+        };
+        let ev_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let payload = val.get("payload").unwrap_or(&val);
+
+        if ev_type == "tap.v1.tap_sent" || ev_type == "tap.v2.tap_sent" {
+            let sender_name = payload
+                .get("senderDisplayName")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("New Tap");
+            let is_mutual = payload.get("isMutual").and_then(|v| v.as_bool()).unwrap_or(false);
+            let body = if is_mutual { "Tapped you back!" } else { "Sent you a tap" };
+            let _ = app
+                .notification()
+                .builder()
+                .title(sender_name)
+                .body(body)
+                .sound("default")
+                .show();
+            return;
+        }
+
+        if ev_type.starts_with("chat.v1.message") {
+            let msg_obj = payload.get("message").unwrap_or(payload);
+            let msg_type = msg_obj.get("type").and_then(|v| v.as_str()).unwrap_or("Text");
+            let body_text = msg_obj
+                .get("body")
+                .and_then(|b| b.get("text"))
+                .and_then(|t| t.as_str())
+                .map(|s| s.to_owned())
+                .unwrap_or_else(|| format!("Sent a {msg_type}"));
+            let sender_name = payload
+                .get("senderDisplayName")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("GR!ND");
+            let _ = app
+                .notification()
+                .builder()
+                .title(sender_name)
+                .body(&body_text)
+                .sound("default")
+                .show();
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (app, raw_json);
     }
 }
 
@@ -243,7 +299,7 @@ pub async fn ws_connect(
                                 Some(Ok(Message::Text(text))) => {
                                     #[cfg(debug_assertions)]
             eprintln!("[HTTP-WS] <- text {} bytes", text.len());
-                                    emit(&app_for_pump, WsEvent::Message { data: text });
+                                    maybe_notify_native_from_ws(&app_for_pump, &text);\r\n                                    emit(&app_for_pump, WsEvent::Message { data: text });
                                 }
                                 Some(Ok(Message::Binary(bytes))) => {
                                     #[cfg(debug_assertions)]

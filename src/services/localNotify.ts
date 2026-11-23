@@ -115,13 +115,22 @@ export async function notifyLocal(options: LocalNotifyOptions): Promise<void> {
 	}
 	try {
 		appLog.debug("[notify] sending", options.title);
-		sendNotification({
-			title: options.title,
-			body: options.body,
-			group: options.group,
-			icon: APP_ICON_NAME,
-			sound: options.sound ?? "default",
-		});
+		const isIos = platform() === "ios";
+sendNotification(
+isIos
+? {
+title: options.title,
+body: options.body,
+sound: options.sound ?? "default",
+  }
+: {
+title: options.title,
+body: options.body,
+group: options.group,
+icon: APP_ICON_NAME,
+sound: options.sound ?? "default",
+  },
+);
 	} catch (error) {
 		appLog.warn("[notify] sendNotification failed", error);
 	}
