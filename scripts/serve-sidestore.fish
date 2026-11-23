@@ -62,22 +62,24 @@ set -l ISO_DATE (date -u +"%Y-%m-%d")
 set -l VERSION "0.5.4"
 
 # Copy app icon if available for SideStore UI
-if test -f "$REPO_ROOT/src-tauri/icons/128x128@2x.png"
+if test -f "$REPO_ROOT/src-tauri/app-icon.png"
+    cp "$REPO_ROOT/src-tauri/app-icon.png" "$FEED_DIR/icon.png"
+else if test -f "$REPO_ROOT/src-tauri/icons/128x128@2x.png"
     cp "$REPO_ROOT/src-tauri/icons/128x128@2x.png" "$FEED_DIR/icon.png"
 end
 
 echo "==> Generating $FEED_DIR/source.json..."
 echo "{
-  \"name\": \"Hybrid Grind (Local)\",
+  \"name\": \"GR!ND (Local)\",
   \"identifier\": \"com.personal.hybridgrind.source\",
   \"sourceURL\": \"http://$LAN_IP:8787/source.json\",
   \"apps\": [
     {
-      \"name\": \"Hybrid Grind\",
+      \"name\": \"GR!ND\",
       \"bundleIdentifier\": \"com.personal.hybridgrind\",
       \"developerName\": \"HybridGrind\",
       \"subtitle\": \"Grindr Client with privacy features\",
-      \"localizedDescription\": \"Hybrid Grind client for iOS with OpenGrind network core and privacy enhancements.\",
+      \"localizedDescription\": \"GR!ND client for iOS with OpenGrind network core and privacy enhancements.\",
       \"iconURL\": \"http://$LAN_IP:8787/icon.png\",
       \"tintColor\": \"#f5a623\",
       \"version\": \"$VERSION\",

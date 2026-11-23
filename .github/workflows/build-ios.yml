@@ -229,21 +229,21 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
           # Copy icon
-          cp "$GITHUB_WORKSPACE/src-tauri/icons/icon.png" "$FEED_CLONE_DIR/icon.png"
+          cp "$GITHUB_WORKSPACE/src-tauri/app-icon.png" "$FEED_CLONE_DIR/icon.png"
 
           # Generate source.json
           cat << EOF > source.json
           {
-            "name": "Hybrid Grind",
+            "name": "GR!ND",
             "identifier": "com.personal.hybridgrind.source",
             "sourceURL": "https://raw.githubusercontent.com/bleuzcluuz/hybridgrind-feed/main/source.json",
             "apps": [
               {
-                "name": "Hybrid Grind",
+                "name": "GR!ND",
                 "bundleIdentifier": "com.personal.hybridgrind",
                 "developerName": "HybridGrind",
                 "subtitle": "Grindr Client with privacy features",
-                "localizedDescription": "Hybrid Grind client for iOS with OpenGrind network core.",
+                "localizedDescription": "GR!ND client for iOS with OpenGrind network core.",
                 "iconURL": "https://raw.githubusercontent.com/bleuzcluuz/hybridgrind-feed/main/icon.png",
                 "tintColor": "#f5a623",
                 "version": "$VERSION",

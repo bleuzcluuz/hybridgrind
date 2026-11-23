@@ -77,6 +77,7 @@ $IsoDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
 # 4. Copy app icon so SideStore's required iconURL resolves cleanly
 $IconTarget = Join-Path $FeedDir "icon.png"
 $IconCandidates = @(
+    (Join-Path $RepoDir "src-tauri\app-icon.png"),
     (Join-Path $RepoDir "src-tauri\icons\128x128@2x.png"),
     (Join-Path $RepoDir "src-tauri\icons\128x128.png"),
     (Join-Path $RepoDir "src-tauri\icons\icon.png")
@@ -92,16 +93,16 @@ if ($IconSource) {
 # 5. Generate SideStore-compatible source.json (matching CFBundleVersion 0.5.4)
 $SourceJsonPath = Join-Path $FeedDir "source.json"
 $Manifest = @{
-    name       = "Hybrid Grind (Local)"
+    name       = "GR!ND (Local)"
     identifier = "com.personal.hybridgrind.source"
     sourceURL  = "http://${LanIP}:${Port}/source.json"
     apps       = @(
         @{
-            name                 = "Hybrid Grind"
+            name                 = "GR!ND"
             bundleIdentifier     = "com.personal.hybridgrind"
             developerName        = "HybridGrind"
             subtitle             = "Grindr Client with privacy features"
-            localizedDescription = "Hybrid Grind client for iOS with OpenGrind network core."
+            localizedDescription = "GR!ND client for iOS with OpenGrind network core."
             iconURL              = "http://${LanIP}:${Port}/icon.png"
             tintColor            = "#f5a623"
             version              = $Version

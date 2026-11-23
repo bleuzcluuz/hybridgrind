@@ -1,6 +1,6 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
-	"productName": "Hybrid Grind",
+	"productName": "GR!ND",
 	"version": "0.5.4",
 	"identifier": "com.personal.hybridgrind",
 	"build": {
@@ -12,7 +12,7 @@
 	"app": {
 		"windows": [
 			{
-				"title": "Hybrid Grind",
+				"title": "GR!ND",
 				"width": 1000,
 				"height": 800,
 				"userAgent": "HybridGrind/0.5.4",
