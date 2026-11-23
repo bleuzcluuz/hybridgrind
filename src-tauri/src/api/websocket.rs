@@ -15,7 +15,8 @@ use std::sync::Arc;
 use futures_util::{SinkExt, StreamExt};
 use http::Request;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};\r\nuse tauri_plugin_notification::NotificationExt;
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_notification::NotificationExt;
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::{connect_async, tungstenite::protocol::Message};
@@ -299,7 +300,8 @@ pub async fn ws_connect(
                                 Some(Ok(Message::Text(text))) => {
                                     #[cfg(debug_assertions)]
             eprintln!("[HTTP-WS] <- text {} bytes", text.len());
-                                    maybe_notify_native_from_ws(&app_for_pump, &text);\r\n                                    emit(&app_for_pump, WsEvent::Message { data: text });
+                                    maybe_notify_native_from_ws(&app_for_pump, &text);
+                                    emit(&app_for_pump, WsEvent::Message { data: text });
                                 }
                                 Some(Ok(Message::Binary(bytes))) => {
                                     #[cfg(debug_assertions)]
