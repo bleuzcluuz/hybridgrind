@@ -992,7 +992,7 @@ export function ChatRealtimeBridge() {
 			const isVisible =
 				typeof document === "undefined" ||
 				(!document.hidden && document.visibilityState === "visible");
-			if (isVisible) {
+			if (isVisible && lastKnownStatus !== "connected" && lastKnownStatus !== "connecting") {
 				// Restarting the manager ensures a fresh, functional socket
 				// immediately when returning from background or waking from sleep.
 				appLog.debug("[chat-ws:bridge] visibilitychange/resume: reconnecting WebSocket immediately");

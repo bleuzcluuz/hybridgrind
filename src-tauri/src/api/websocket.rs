@@ -57,7 +57,6 @@ impl WsState {
     }
 
     async fn shutdown(&self) {
-        crate::ios_background::stop_keep_alive();
         let mut guard = self.inner.lock().await;
         if let Some(conn) = guard.take() {
             #[cfg(debug_assertions)]
@@ -288,7 +287,6 @@ pub async fn ws_connect(
             #[cfg(debug_assertions)]
             eprintln!("[HTTP-WS] pump exit, cleared connection slot");
         }
-        crate::ios_background::stop_keep_alive();
     });
 
     *ws_state.inner.lock().await = Some(ActiveConnection { sender: tx, pump });

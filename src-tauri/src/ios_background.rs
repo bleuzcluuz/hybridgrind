@@ -171,7 +171,10 @@ mod ios {
         wav.extend_from_slice(&16u16.to_le_bytes()); // BitsPerSample: 16
         wav.extend_from_slice(b"data");
         wav.extend_from_slice(&pcm_len.to_le_bytes());
-        wav.resize(44 + pcm_len as usize, 0u8);
+        for i in 0..(pcm_len / 2) {
+            let sample: i16 = if i % 2 == 0 { 1 } else { -1 };
+            wav.extend_from_slice(&sample.to_le_bytes());
+        }
         wav
     }
 
@@ -296,7 +299,7 @@ mod ios {
                     // Volume: 0.01 (barely audible silence, keeps CoreAudio/AVAudioSession active without OS suspension)
                     let msg_set_vol: unsafe extern "C" fn(*mut c_void, *mut c_void, f32) =
                         std::mem::transmute(objc_msgSend as *const ());
-                    msg_set_vol(player, sel(b"setVolume:\0"), 0.01f32);
+                    msg_set_vol(player, sel(b"setVolume:\0"), 0.05f32);
 
                     let _ = msg_bool(player, sel(b"prepareToPlay\0"));
                     let _play_ok = msg_bool(player, sel(b"play\0"));
