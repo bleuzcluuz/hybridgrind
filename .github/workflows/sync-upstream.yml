@@ -1,0 +1,75 @@
+name: Sync Upstream Open Grind
+
+on:
+  schedule:
+    # Runs daily at 14:00 UTC (8:00 AM CST)
+    - cron: '0 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-open-grind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GR!ND
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check Latest Upstream Open Grind Tag
+        run: |
+          git remote add upstream https://git.opengrind.org/open-grind/open-grind.git
+          git fetch upstream --tags
+
+          LATEST_TAG=$(git describe --tags $(git rev-list --tags --max-count=1) 2>/dev/null || echo "main")
+          SAFE_TAG=$(echo "$LATEST_TAG" | tr '/' '-')
+          echo "UPSTREAM_REF=$LATEST_TAG" >> $GITHUB_ENV
+          echo "SYNC_BRANCH=upstream-sync-$SAFE_TAG" >> $GITHUB_ENV
+
+      - name: Stage Upstream Snapshot & Bump Version
+        run: |
+          if git ls-remote --exit-code --heads origin "$SYNC_BRANCH" >/dev/null 2>&1; then
+            echo "PR branch $SYNC_BRANCH already exists."
+            echo "HAS_UPDATE=false" >> $GITHUB_ENV
+            exit 0
+          fi
+
+          git checkout -b "$SYNC_BRANCH"
+          rm -rf .upstream-reference
+          mkdir -p .upstream-reference
+          git archive "upstream/$UPSTREAM_REF" 2>/dev/null | tar -x -C .upstream-reference || \
+            git archive "upstream/main" | tar -x -C .upstream-reference
+
+          # Bump patch version in tauri.conf.json so SideStore/LiveContainer sees a newer release
+          CURRENT_VER=$(jq -r '.version' src-tauri/tauri.conf.json)
+          NEXT_VER=$(echo "$CURRENT_VER" | awk -F. '{$NF = $NF + 1;} 1' | sed 's/ /./g')
+          jq --arg v "$NEXT_VER" '.version = $v' src-tauri/tauri.conf.json > tmp.json && mv tmp.json src-tauri/tauri.conf.json
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "HAS_UPDATE=false" >> $GITHUB_ENV
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: sync upstream Open Grind ($UPSTREAM_REF) & bump to v$NEXT_VER"
+          git push origin "$SYNC_BRANCH"
+          echo "HAS_UPDATE=true" >> $GITHUB_ENV
+          echo "NEXT_VER=$NEXT_VER" >> $GITHUB_ENV
+
+      - name: Open Pull Request
+        if: env.HAS_UPDATE == 'true'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: ${{ env.SYNC_BRANCH }}
+          title: "Upstream Open Grind Update (${{ env.UPSTREAM_REF }} → v${{ env.NEXT_VER }})"
+          body: |
+            Automated daily check detected a new upstream Open Grind release (`${{ env.UPSTREAM_REF }}`) from `git.opengrind.org/open-grind/open-grind`.
+
+            - Updated `.upstream-reference/` with the latest upstream source (`grindr.rs` / TypeScript protocol layer) without overwriting your `GR!ND` branding or iOS background audio/notification bridge.
+            - Bumped `src-tauri/tauri.conf.json` to `v${{ env.NEXT_VER }}`.
+            - Merging this PR automatically runs `build-ios.yml` and publishes the new `.ipa` to `bleuzcluuz/hybridgrind-feed`.
