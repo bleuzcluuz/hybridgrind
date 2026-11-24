@@ -80,10 +80,17 @@ fn maybe_notify_native_from_ws(app: &AppHandle, raw_json: &str) {
         let Ok(val) = serde_json::from_str::<serde_json::Value>(raw_json) else {
             return;
         };
-        let ev_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
-        let payload = val.get("payload").unwrap_or(&val);
+        let ev_type = val
+            .get("type")
+            .or_else(|| val.get("event"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let payload = val
+            .get("payload")
+            .or_else(|| val.get("data"))
+            .unwrap_or(&val);
 
-        if ev_type == "tap.v1.tap_sent" || ev_type == "tap.v2.tap_sent" {
+        if ev_type.contains("tap_sent") {
             let sender_name = payload
                 .get("senderDisplayName")
                 .and_then(|v| v.as_str())
@@ -101,17 +108,20 @@ fn maybe_notify_native_from_ws(app: &AppHandle, raw_json: &str) {
             return;
         }
 
-        if ev_type.starts_with("chat.v1.message") {
-            let msg_obj = payload.get("message").unwrap_or(payload);
+        let msg_obj = payload.get("message").unwrap_or(payload);
+        let has_message_id = msg_obj.get("messageId").is_some() || ev_type.contains("message");
+        if has_message_id && !ev_type.contains("typing") && !ev_type.contains("read") && !ev_type.contains("delete") {
             let msg_type = msg_obj.get("type").and_then(|v| v.as_str()).unwrap_or("Text");
             let body_text = msg_obj
                 .get("body")
                 .and_then(|b| b.get("text"))
                 .and_then(|t| t.as_str())
+                .or_else(|| msg_obj.get("text").and_then(|t| t.as_str()))
                 .map(|s| s.to_owned())
                 .unwrap_or_else(|| format!("Sent a {msg_type}"));
             let sender_name = payload
                 .get("senderDisplayName")
+                .or_else(|| msg_obj.get("senderDisplayName"))
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or("GR!ND");

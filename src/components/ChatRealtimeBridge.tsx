@@ -646,7 +646,7 @@ export function ChatRealtimeBridge() {
 				return;
 			}
 
-			if (platform() !== "ios") { void notifyLocal({ title: senderName, body: bodyText, group: m.conversationId }); }
+			void notifyLocal({ title: senderName, body: bodyText, group: m.conversationId });
 		};
 
 		const triggerTapNotification = (tap: TapReceivedDetail) => {
@@ -695,7 +695,7 @@ export function ChatRealtimeBridge() {
 			const onTapsRoute =
 				pathRef.current === "/interest" || pathRef.current.startsWith("/interest/");
 			if (onTapsRoute && !isScreenLockedOrBackground) return;
-			if (platform() !== "ios") { void notifyLocal({ title: senderName, body: bodyText, group: "taps" }); }
+			void notifyLocal({ title: senderName, body: bodyText, group: "taps" });
 		};
 
 		const manager = new ChatRealtimeManager({
