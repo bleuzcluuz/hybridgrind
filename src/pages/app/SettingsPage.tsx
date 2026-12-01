@@ -360,7 +360,7 @@ export function SettingsPage() {
 	}
 
 	return (
-		<section className="app-screen">
+		<section className="app-screen" style={{ paddingTop: "max(44px, env(safe-area-inset-top, 0px))", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 7.5rem)" }}>
 			<header className="mb-7">
 				<button
 					type="button"
@@ -978,3 +978,4 @@ export function SettingsPage() {
 		</section>
 	);
 }
+
