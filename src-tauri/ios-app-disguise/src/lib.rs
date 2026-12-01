@@ -23,7 +23,7 @@ tauri::ios_plugin_binding!(init_plugin_ios_app_disguise);
 struct SetAlternateIconArgs {
     /// Icon set name declared under CFBundleIcons.CFBundleAlternateIcons in
     /// project.yml ("Calculator" | "Notes" | "Weather") — `None`/`null`
-    /// restores the primary "Free Grind" icon.
+    /// restores the primary "GR!ND" icon.
     name: Option<String>,
 }
 

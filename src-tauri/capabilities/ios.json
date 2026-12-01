@@ -9,11 +9,11 @@
 		"ios-app-disguise:default",
 		{
 			"identifier": "fs:allow-mkdir",
-			"allow": [{ "path": "$DOCUMENT/FreeGrind" }]
+			"allow": [{ "path": "$DOCUMENT/GRND" }]
 		},
 		{
 			"identifier": "fs:allow-write-file",
-			"allow": [{ "path": "$DOCUMENT/FreeGrind/**" }]
+			"allow": [{ "path": "$DOCUMENT/GRND/**" }]
 		}
 	]
 }

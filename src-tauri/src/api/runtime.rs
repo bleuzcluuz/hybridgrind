@@ -263,8 +263,8 @@ fn resolve_child_exe_path() -> Result<PathBuf, AppError> {
         manager_dir.join("child.exe"),
         manager_dir.join("free-grind-client.exe"),
         manager_dir.join("free-grind-child.exe"),
-        manager_dir.join("Free Grind Client.exe"),
-        manager_dir.join("Free Grind Child.exe"),
+        manager_dir.join("GR!ND Client.exe"),
+        manager_dir.join("GR!ND Child.exe"),
         manager_dir.join("free-grind.exe"),
     ];
 

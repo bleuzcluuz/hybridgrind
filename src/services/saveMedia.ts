@@ -21,9 +21,9 @@ import * as chatDb from "./chatDb";
 import type { DownloadedMediaEntry } from "../types/chat-db";
 import { appLog } from "../utils/logger";
 
-const ALBUM_NAME = "Free Grind";
+const ALBUM_NAME = "GR!ND";
 const SAVE_DIR = "fg-media-save";
-const FOLDER_NAME = "FreeGrind";
+const FOLDER_NAME = "GRND";
 
 export function isIos(): boolean {
 	if (!isTauriRuntime()) return false;

@@ -42,7 +42,7 @@ pub fn run() {
         let instance_lock_guard = match instance_lock::acquire_for_current_child_instance() {
             Ok(guard) => guard,
             Err(error) => {
-                eprintln!("Free Grind failed to acquire child instance lock: {}", error);
+                eprintln!("GR!ND failed to acquire child instance lock: {}", error);
                 instance_lock::show_lock_error_dialog(&error);
                 return;
             }

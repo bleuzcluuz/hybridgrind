@@ -10,7 +10,7 @@ import { ProfileImage } from "../../../components/ui/profile-image";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import type { ConversationEntry } from "../../../types/messages";
 import type { ChatContactIndexRecord } from "../../../types/chat-contact-index";
-import { FreeGrindBadge } from "../../../components/FreeGrindBadge";
+import { GRINDBadge } from "../../../components/GRINDBadge";
 import { PullToRefreshContainer } from "../components/PullToRefreshContainer";
 import {
 	formatConversationTime,
@@ -505,7 +505,7 @@ function ChatConversationRow({
 									</span>
 								)}
 								{otherParticipant?.profileId && presenceResults[otherParticipant.profileId] ? (
-									<FreeGrindBadge size="sm" variant="bare" title={t("profile_details.uses_free_grind")} />
+									<GRINDBadge size="sm" variant="bare" title={t("profile_details.uses_free_grind")} />
 								) : null}
 							</div>
 							<span className="shrink-0 text-xs text-[var(--text-muted)]">

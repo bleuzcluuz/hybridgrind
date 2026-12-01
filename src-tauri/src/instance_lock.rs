@@ -110,10 +110,10 @@ pub fn show_lock_error_dialog(message: &str) {
     }
 
     let text = to_wide(&format!(
-        "Free Grind is already running for this account.\n\n{}",
+        "GR!ND is already running for this account.\n\n{}",
         message
     ));
-    let caption = to_wide("Free Grind");
+    let caption = to_wide("GR!ND");
 
     unsafe {
         MessageBoxW(

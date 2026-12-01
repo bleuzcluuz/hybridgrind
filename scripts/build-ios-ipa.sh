@@ -7,7 +7,7 @@ bun run build
 PROJECT_SPEC="src-tauri/gen/apple/project.yml"
 TEMP_SPEC="src-tauri/gen/apple/project.unsigned.yml"
 DERIVED_DATA_PATH="src-tauri/gen/apple/.deriveddata_unsigned"
-APP_PATH="$DERIVED_DATA_PATH/Build/Products/release-iphoneos/Free Grind.app"
+APP_PATH="$DERIVED_DATA_PATH/Build/Products/release-iphoneos/GR!ND.app"
 
 # this shi strips phases that enforce the signing or trigger tauri xcode script
 awk '

@@ -9,7 +9,7 @@ import {
 } from "../utils";
 import { cn } from "../../../../utils/cn";
 import { ProfileImage } from "../../../../components/ui/profile-image";
-import { FreeGrindBadge } from "../../../../components/FreeGrindBadge";
+import { GRINDBadge } from "../../../../components/GRINDBadge";
 import { usePresenceCheck } from "../../../../hooks/usePresenceCheck";
 import { usePreferences } from "../../../../contexts/PreferencesContext";
 import type { ChatContactIndexRecord } from "../../../../types/chat-contact-index";
@@ -173,7 +173,7 @@ export function BrowseCardTile({
 						)}
 
 						{usesFreegrind && !isFavorite && (
-							<FreeGrindBadge size="md" variant="onDark" title={t("profile_details.uses_free_grind")} />
+							<GRINDBadge size="md" variant="onDark" title={t("profile_details.uses_free_grind")} />
 						)}
 
 						{unreadCount > 0 ? (

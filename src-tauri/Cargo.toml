@@ -1,8 +1,8 @@
 [package]
 name = "free-grind"
 version = "0.5.4"
-description = "Free Grind is a Grindr Client"
-authors = ["HybridGrind Contributors"]
+description = "GR!ND is a Grindr Client"
+authors = ["GR!ND Contributors"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

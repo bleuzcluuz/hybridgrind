@@ -10,7 +10,7 @@ const SIZE_CLASSES = {
 // The logo artwork is a mask silhouette that reaches close to the edges of its
 // square canvas, so it must be inset (not filled edge-to-edge) inside the
 // circular badge — otherwise the ears get clipped flat by the circular crop.
-export function FreeGrindBadge({
+export function GRINDBadge({
 	size = "md",
 	variant = "default",
 	title,
@@ -27,7 +27,7 @@ export function FreeGrindBadge({
 				title={title}
 				className={`flex shrink-0 items-center justify-center ${SIZE_CLASSES[size]} ${className}`}
 			>
-				<img src={freegrindLogo} alt={title ?? "Free Grind"} className="h-full w-full translate-y-[2%] object-contain" />
+				<img src={freegrindLogo} alt={title ?? "GR!ND"} className="h-full w-full translate-y-[2%] object-contain" />
 			</div>
 		);
 	}
@@ -41,7 +41,7 @@ export function FreeGrindBadge({
 					: "border border-[var(--border)] bg-[var(--surface)]"
 			} ${className}`}
 		>
-			<img src={freegrindLogo} alt={title ?? "Free Grind"} className="h-[70%] w-[70%] translate-y-[2%] object-contain" />
+			<img src={freegrindLogo} alt={title ?? "GR!ND"} className="h-[70%] w-[70%] translate-y-[2%] object-contain" />
 		</div>
 	);
 }

@@ -7,11 +7,11 @@
 	"permissions": [
 		{
 			"identifier": "fs:allow-mkdir",
-			"allow": [{ "path": "$DOWNLOAD/FreeGrind" }]
+			"allow": [{ "path": "$DOWNLOAD/GRND" }]
 		},
 		{
 			"identifier": "fs:allow-write-file",
-			"allow": [{ "path": "$DOWNLOAD/FreeGrind/**" }]
+			"allow": [{ "path": "$DOWNLOAD/GRND/**" }]
 		}
 	]
 }

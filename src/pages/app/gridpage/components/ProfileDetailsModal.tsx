@@ -36,7 +36,7 @@ import { getForbiddenWords, setForbiddenWords } from "../../../../utils/autobloc
 import { ProfileImage } from "../../../../components/ui/profile-image";
 import { PromptDialog } from "../../../../components/ui/prompt-dialog";
 import freegrindLogo from "../../../../images/freegrind-logo.webp";
-import { FreeGrindBadge } from "../../../../components/FreeGrindBadge";
+import { GRINDBadge } from "../../../../components/GRINDBadge";
 import { usePreferences } from "../../../../contexts/PreferencesContext";
 import { formatDateTime24 } from "../../chat/chatUtils";
 import { formatRelativeTime } from "../../../../utils/relativeTime";
@@ -1426,7 +1426,7 @@ const barTapGlow = (id: number) => id === 0 ? "drop-shadow(0 0 10px rgba(234,179
 						<div className="flex items-center gap-1.5 min-w-0">
 							<p className={`truncate text-base font-semibold leading-tight${inlineScrolled ? "" : " text-white"}`}>{activeProfileName}</p>
 							{usesFreegrind && (
-								<FreeGrindBadge size="sm" title={t("profile_details.uses_free_grind")} />
+								<GRINDBadge size="sm" title={t("profile_details.uses_free_grind")} />
 							)}
 							{activeProfile?.age != null && Number.isFinite(activeProfile.age) && (
 								<span className={`shrink-0 text-sm${inlineScrolled ? " text-[var(--text-muted)]" : " text-white/70"}`}>{activeProfile.age}</span>
