@@ -1,0 +1,26 @@
+name: Build Shortcut
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build shortcut
+        run: python3 scripts/build_shortcut.py
+
+      - name: Sign shortcut
+        run: |
+          shortcuts sign --mode anyone --input unsigned.shortcut --output Refresh-Update-GRIND.shortcut
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Refresh-Update-GRIND.shortcut
+          path: Refresh-Update-GRIND.shortcut
+          retention-days: 30
