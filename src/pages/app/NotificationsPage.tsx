@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Bell, CheckCircle2, Flame, MessageCircle, Radio, Send } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Bell, CheckCircle2, Flame, MessageCircle, Radio, Send, RotateCcw, AlertCircle, CheckCircle } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import toast from "react-hot-toast";
 import { BackToSettings } from "../../components/BackToSettings";
@@ -16,6 +16,7 @@ import {
 	isTapNotificationsEnabled,
 	syncNotificationSettingsToNative,
 } from "../../utils/notificationSettings";
+import { validateWebPushKeys, generateWebPushKeyPair } from "../../utils/webpushKeys";
 
 const RELAY_ENDPOINT_KEY = "grind_ios_relay_endpoint";
 const RELAY_P256DH_KEY = "grind_ios_relay_p256dh";
@@ -25,6 +26,24 @@ const RELAY_TOKEN_KEY = "grind_ios_relay_fcm_token";
 const DEFAULT_ENDPOINT = "https://grind-ntfy-bridge.branch-jaysen.workers.dev";
 const DEFAULT_P256DH = "BNt4ikGNUgurMRejftatZNKdsuN5CqgOSn-cT6hK0iESthf-EPO-4ChPJ1sIE8NKYgLD5hu0a1xIZ7XkIYRtNL8";
 const DEFAULT_AUTH = "M08xbX0qUM2a_VyAy8COjQ";
+
+/** Extract a readable message from any error-like value. */
+function getErrorMessage(err: unknown): string {
+	if (!err) return "Unknown error";
+	if (typeof err === "string") return err;
+	if (typeof err === "object") {
+		const e = err as Record<string, unknown>;
+		if (typeof e.error === "string") return e.error;
+		if (typeof e.message === "string") return e.message;
+		return JSON.stringify(err);
+	}
+	return String(err);
+}
+
+interface KeyStatus {
+  p256dh: { isValid: boolean; message: string; format: string };
+  auth: { isValid: boolean; message: string; format: string };
+}
 
 export function NotificationsPage() {
 	const { t } = useTranslation();
@@ -41,6 +60,22 @@ export function NotificationsPage() {
 	const [proofCode, setProofCode] = useState("");
 	const [activeToken, setActiveToken] = useState(() => window.localStorage.getItem(RELAY_TOKEN_KEY) ?? "");
 	const [busy, setBusy] = useState(false);
+	const [keyStatus, setKeyStatus] = useState<KeyStatus | null>(null);
+	const [isRegenerating, setIsRegenerating] = useState(false);
+
+	// Validate keys on mount and when they change
+	const validateKeys = async () => {
+		const result = await validateWebPushKeys(p256dh, auth);
+		setKeyStatus({
+			p256dh: { isValid: result.p256dh.isValid, message: result.p256dh.message, format: result.p256dh.format },
+			auth: { isValid: result.auth.isValid, message: result.auth.message, format: result.auth.format },
+		});
+	};
+
+	// Run validation when p256dh or auth change
+	useEffect(() => {
+		validateKeys();
+	}, [p256dh, auth]);
 
 	const setFlag = (key: string, value: boolean) => {
 		window.localStorage.setItem(key, String(value));
@@ -62,7 +97,7 @@ export function NotificationsPage() {
 			});
 			toast.success("Verification code sent to your ntfy app!");
 		} catch (err) {
-			toast.error(String(err));
+			toast.error(getErrorMessage(err));
 		} finally {
 			setBusy(false);
 		}
@@ -92,9 +127,26 @@ export function NotificationsPage() {
 				toast("Server still registering—tap Confirm again in 5 seconds.");
 			}
 		} catch (err) {
-			toast.error(String(err));
+			toast.error(getErrorMessage(err));
 		} finally {
 			setBusy(false);
+		}
+	};
+
+	const handleRegenerateKeys = async () => {
+		setIsRegenerating(true);
+		try {
+			const { publicKeyRaw, authSecret } = await generateWebPushKeyPair();
+			setP256dh(publicKeyRaw);
+			setAuth(authSecret);
+			window.localStorage.setItem(RELAY_P256DH_KEY, publicKeyRaw);
+			window.localStorage.setItem(RELAY_AUTH_KEY, authSecret);
+			toast.success("New relay keys generated! Save them to your Cloudflare Worker.");
+			await validateKeys();
+		} catch (err) {
+			toast.error(getErrorMessage(err));
+		} finally {
+			setIsRegenerating(false);
 		}
 	};
 
@@ -169,27 +221,42 @@ export function NotificationsPage() {
 					</div>
 
 					<div className="space-y-2 pt-1">
-						<input
-							type="url"
-							value={endpoint}
-							onChange={(e) => setEndpoint(e.target.value)}
-							placeholder="Cloudflare Worker URL"
-							className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text)]"
-						/>
-						<input
-							type="text"
-							value={p256dh}
-							onChange={(e) => setP256dh(e.target.value)}
-							placeholder="WEBPUSH_P256DH"
-							className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 font-mono text-xs text-[var(--text)]"
-						/>
-						<input
-							type="text"
-							value={auth}
-							onChange={(e) => setAuth(e.target.value)}
-							placeholder="WEBPUSH_AUTH"
-							className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 font-mono text-xs text-[var(--text)]"
-						/>
+						<div className="space-y-1">
+							<label className="block text-[11px] font-medium text-[var(--text-muted)] uppercase tracking-wide">
+								Worker URL
+							</label>
+							<input
+								type="url"
+								value={endpoint}
+								onChange={(e) => setEndpoint(e.target.value)}
+								placeholder="Cloudflare Worker URL (e.g. https://grind-ntfy-bridge.branch-jaysen.workers.dev)"
+								className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text)]"
+							/>
+						</div>
+						<div className="space-y-1">
+							<label className="block text-[11px] font-medium text-[var(--text-muted)] uppercase tracking-wide">
+								ntfy Topic (e.g. bleuGRNDmewd)
+							</label>
+							<input
+								type="text"
+								value={p256dh}
+								onChange={(e) => setP256dh(e.target.value)}
+								placeholder="ntfy Topic (e.g. bleuGRNDmewd)"
+								className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 font-mono text-xs text-[var(--text)]"
+							/>
+						</div>
+						<div className="space-y-1">
+							<label className="block text-[11px] font-medium text-[var(--text-muted)] uppercase tracking-wide">
+								Relay Token / Secret
+							</label>
+							<input
+								type="text"
+								value={auth}
+								onChange={(e) => setAuth(e.target.value)}
+								placeholder="Relay Token / Secret (WEBPUSH_AUTH)"
+								className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 font-mono text-xs text-[var(--text)]"
+							/>
+						</div>
 					</div>
 
 					<button
