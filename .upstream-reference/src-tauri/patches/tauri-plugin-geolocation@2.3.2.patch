@@ -1,0 +1,414 @@
+diff --git a/android/build.gradle.kts b/android/build.gradle.kts
+index 5bc7b38..ab81dd8 100644
+--- a/android/build.gradle.kts
++++ b/android/build.gradle.kts
+@@ -37,7 +37,6 @@ dependencies {
+     implementation("androidx.core:core-ktx:1.9.0")
+     implementation("androidx.appcompat:appcompat:1.6.0")
+     implementation("com.google.android.material:material:1.7.0")
+-    implementation("com.google.android.gms:play-services-location:21.3.0")
+     testImplementation("junit:junit:4.13.2")
+     androidTestImplementation("androidx.test.ext:junit:1.1.5")
+     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
+diff --git a/android/src/main/java/Geolocation.kt b/android/src/main/java/Geolocation.kt
+index 444711a..034d372 100644
+--- a/android/src/main/java/Geolocation.kt
++++ b/android/src/main/java/Geolocation.kt
+@@ -8,134 +8,160 @@ import android.annotation.SuppressLint
+ import android.content.Context
+ import android.location.Location
+ import android.location.LocationManager
++import android.os.Build
+ import android.os.SystemClock
++import androidx.core.content.ContextCompat
++import androidx.core.location.LocationListenerCompat
+ import androidx.core.location.LocationManagerCompat
++import androidx.core.location.LocationRequestCompat
+ import app.tauri.Logger
+-import com.google.android.gms.common.ConnectionResult
+-import com.google.android.gms.common.GoogleApiAvailability
+-import com.google.android.gms.location.FusedLocationProviderClient
+-import com.google.android.gms.location.LocationCallback
+-import com.google.android.gms.location.LocationRequest
+-import com.google.android.gms.location.LocationResult
+-import com.google.android.gms.location.LocationServices
+-import com.google.android.gms.location.Priority
+-
+ 
++// PATCH(open-grind): this file used com.google.android.gms.location (FusedLocationProviderClient)
++// and refused to produce a fix at all when Google Play Services was absent. It now uses the AOSP
++// platform LocationManager through androidx.core.location, which back-compats getCurrentLocation
++// and requestLocationUpdates below API 30. No behaviour depends on Google Play Services.
+ public class Geolocation(private val context: Context) {
+-    private var fusedLocationClient: FusedLocationProviderClient? = null
+-    private var locationCallback: LocationCallback? = null
++    private var locationListener: LocationListenerCompat? = null
+ 
++    private val locationManager: LocationManager
++        get() = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+ 
+     fun isLocationServicesEnabled(): Boolean {
+-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+-        return LocationManagerCompat.isLocationEnabled(lm)
++        return LocationManagerCompat.isLocationEnabled(locationManager)
+     }
+ 
+-    @SuppressWarnings("MissingPermission")
++    private fun availableProviders(enableHighAccuracy: Boolean): List<String> {
++        val lm = locationManager
++        val preferred = buildList {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++                add(LocationManager.FUSED_PROVIDER)
++            }
++            if (enableHighAccuracy) {
++                add(LocationManager.GPS_PROVIDER)
++                add(LocationManager.NETWORK_PROVIDER)
++            } else {
++                add(LocationManager.NETWORK_PROVIDER)
++                add(LocationManager.GPS_PROVIDER)
++            }
++        }
++
++        return preferred.filter { provider ->
++            try {
++                LocationManagerCompat.hasProvider(lm, provider) && lm.isProviderEnabled(provider)
++            } catch (_: Exception) {
++                Logger.error("isProviderEnabled failed for $provider")
++                false
++            }
++        }
++    }
++
++    @SuppressLint("MissingPermission")
+     fun sendLocation(enableHighAccuracy: Boolean, successCallback: (location: Location) -> Unit, errorCallback: (error: String) -> Unit) {
+-        val resultCode = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context);
+-        if (resultCode == ConnectionResult.SUCCESS) {
+-            val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
++        if (!isLocationServicesEnabled()) {
++            errorCallback("Location disabled.")
++            return
++        }
+ 
+-            if (this.isLocationServicesEnabled()) {
+-                var networkEnabled = false
++        val providers = availableProviders(enableHighAccuracy)
++        if (providers.isEmpty()) {
++            errorCallback("Location unavailable.")
++            return
++        }
+ 
+-                try {
+-                    networkEnabled = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+-                } catch (_: Exception) {
+-                    Logger.error("isProviderEnabled failed")
+-                }
++        sendLocationFrom(providers, 0, successCallback, errorCallback)
++    }
+ 
+-                val lowPrio = if (networkEnabled) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_LOW_POWER
+-                val prio = if (enableHighAccuracy) Priority.PRIORITY_HIGH_ACCURACY else lowPrio
+-
+-                Logger.error(prio.toString())
+-
+-                LocationServices
+-                    .getFusedLocationProviderClient(context)
+-                    .getCurrentLocation(prio, null)
+-                    .addOnFailureListener { e -> e.message?.let { errorCallback(it) } }
+-                    .addOnSuccessListener { location ->
+-                        if (location == null) {
+-                            errorCallback("Location unavailable.")
+-                        } else {
+-                            successCallback(location)
+-                        }
+-                    }
+-            } else {
+-                errorCallback("Location disabled.")
++    // getCurrentLocation yields null when a provider times out, so try the next one first.
++    @SuppressLint("MissingPermission")
++    private fun sendLocationFrom(providers: List<String>, index: Int, successCallback: (location: Location) -> Unit, errorCallback: (error: String) -> Unit) {
++        if (index >= providers.size) {
++            errorCallback("Location unavailable.")
++            return
++        }
++
++        try {
++            LocationManagerCompat.getCurrentLocation(
++                locationManager,
++                providers[index],
++                null,
++                ContextCompat.getMainExecutor(context)
++            ) { location ->
++                if (location == null) {
++                    sendLocationFrom(providers, index + 1, successCallback, errorCallback)
++                } else {
++                    successCallback(location)
++                }
+             }
+-        } else {
+-            errorCallback("Google Play Services unavailable.")
++        } catch (e: Exception) {
++            Logger.error("getCurrentLocation failed for ${providers[index]}: ${e.message}")
++            sendLocationFrom(providers, index + 1, successCallback, errorCallback)
+         }
+     }
+ 
+     @SuppressLint("MissingPermission")
+     fun requestLocationUpdates(enableHighAccuracy: Boolean, timeout: Long, successCallback: (location: Location) -> Unit, errorCallback: (error: String) -> Unit) {
+-        val resultCode = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context);
+-        if (resultCode == ConnectionResult.SUCCESS) {
+-            clearLocationUpdates()
+-            fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
++        clearLocationUpdates()
+ 
+-            val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
++        if (!isLocationServicesEnabled()) {
++            errorCallback("Location disabled.")
++            return
++        }
+ 
+-            if (this.isLocationServicesEnabled()) {
+-                var networkEnabled = false
++        val provider = availableProviders(enableHighAccuracy).firstOrNull()
++        if (provider == null) {
++            errorCallback("Location unavailable.")
++            return
++        }
+ 
+-                try {
+-                    networkEnabled = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+-                } catch (_: Exception) {
+-                    Logger.error("isProviderEnabled failed")
+-                }
++        val quality = if (enableHighAccuracy) {
++            LocationRequestCompat.QUALITY_HIGH_ACCURACY
++        } else {
++            LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY
++        }
+ 
+-                val lowPrio = if (networkEnabled) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_LOW_POWER
+-                val prio = if (enableHighAccuracy) Priority.PRIORITY_HIGH_ACCURACY else lowPrio
+-
+-                val locationRequest = LocationRequest.Builder(timeout)
+-                    .setMaxUpdateDelayMillis(timeout)
+-                    .setMinUpdateIntervalMillis(timeout)
+-                    .setPriority(prio)
+-                    .build()
+-
+-                locationCallback =
+-                    object : LocationCallback() {
+-                        override fun onLocationResult(locationResult: LocationResult) {
+-                            val lastLocation = locationResult.lastLocation
+-                            if (lastLocation == null) {
+-                                errorCallback("Location unavailable.")
+-                            } else {
+-                                successCallback(lastLocation)
+-                            }
+-                        }
+-                    }
+-
+-                fusedLocationClient?.requestLocationUpdates(locationRequest, locationCallback!!, null)
+-            } else {
+-                errorCallback("Location disabled.")
++        val locationRequest = LocationRequestCompat.Builder(timeout)
++            .setMaxUpdateDelayMillis(timeout)
++            .setMinUpdateIntervalMillis(timeout)
++            .setQuality(quality)
++            .build()
++
++        val listener = object : LocationListenerCompat {
++            override fun onLocationChanged(location: Location) {
++                successCallback(location)
+             }
+-        } else {
+-            errorCallback("Google Play Services not available.")
+         }
++
++        locationListener = listener
++        LocationManagerCompat.requestLocationUpdates(
++            locationManager,
++            provider,
++            locationRequest,
++            ContextCompat.getMainExecutor(context),
++            listener
++        )
+     }
+ 
+     fun clearLocationUpdates() {
+-        if (locationCallback != null) {
+-            fusedLocationClient?.removeLocationUpdates(locationCallback!!)
+-            locationCallback = null
++        locationListener?.let { listener ->
++            LocationManagerCompat.removeUpdates(locationManager, listener)
++            locationListener = null
+         }
+     }
+ 
+     @SuppressLint("MissingPermission")
+     fun getLastLocation(maximumAge: Long): Location? {
+         var lastLoc: Location? = null
+-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
++        val lm = locationManager
+ 
+         for (provider in lm.allProviders) {
+             val tmpLoc = lm.getLastKnownLocation(provider)
+             if (tmpLoc != null) {
+                 val locationAge = SystemClock.elapsedRealtimeNanos() - tmpLoc.elapsedRealtimeNanos
+                 val maxAgeNano = maximumAge * 1000000L
+-                if (locationAge <= maxAgeNano && (lastLoc == null || lastLoc.elapsedRealtimeNanos > tmpLoc.elapsedRealtimeNanos)) {
++                // PATCH(open-grind): upstream compares `>`, which keeps the OLDEST fix within
++                // maximumAge instead of the freshest. This path is now the first thing tried for
++                // every position request, so the comparison matters.
++                if (locationAge <= maxAgeNano && (lastLoc == null || lastLoc.elapsedRealtimeNanos < tmpLoc.elapsedRealtimeNanos)) {
+                     lastLoc = tmpLoc
+                 }
+             }
+diff --git a/ios/Sources/GeolocationPlugin.swift b/ios/Sources/GeolocationPlugin.swift
+index 7a2b57a..f5bf9cc 100644
+--- a/ios/Sources/GeolocationPlugin.swift
++++ b/ios/Sources/GeolocationPlugin.swift
+@@ -23,7 +23,10 @@ class ClearWatchArgs: Decodable {
+ 
+ class GeolocationPlugin: Plugin, CLLocationManagerDelegate {
+   private let locationManager = CLLocationManager()
++  private let positionTimeout: TimeInterval = 15
++  private let positionRetryDelay: TimeInterval = 1
+   private var isUpdatingLocation: Bool = false
++  private var isPositionRetryScheduled: Bool = false
+   private var permissionRequests: [Invoke] = []
+   private var positionRequests: [Invoke] = []
+   private var watcherChannels: [Channel] = []
+@@ -40,9 +43,12 @@ class GeolocationPlugin: Plugin, CLLocationManagerDelegate {
+   @objc public func getCurrentPosition(_ invoke: Invoke) throws {
+     let args = try invoke.parseArgs(GetPositionArgs.self)
+ 
+-    self.positionRequests.append(invoke)
+-
+     DispatchQueue.main.async {
++      self.positionRequests.append(invoke)
++      DispatchQueue.main.asyncAfter(deadline: .now() + self.positionTimeout) {
++        self.expirePositionRequest(invoke)
++      }
++
+       if args.enableHighAccuracy == true {
+         self.locationManager.desiredAccuracy = kCLLocationAccuracyBest
+       } else {
+@@ -103,7 +109,10 @@ class GeolocationPlugin: Plugin, CLLocationManagerDelegate {
+       switch CLLocationManager.authorizationStatus() {
+       case .notDetermined:
+         status = "prompt"
+-      case .restricted, .denied:
++      case .restricted:
++        invoke.reject("Location access is restricted.", code: "disabled")
++        return
++      case .denied:
+         status = "denied"
+       case .authorizedAlways, .authorizedWhenInUse:
+         status = "granted"
+@@ -111,29 +120,36 @@ class GeolocationPlugin: Plugin, CLLocationManagerDelegate {
+         status = "prompt"
+       }
+     } else {
+-      invoke.reject("Location services are not enabled.")
++      invoke.reject("Location services are not enabled.", code: "disabled")
+       return
+     }
+ 
+-    let result = ["location": status, "coarseLocation": status]
++    let preciseStatus = status == "granted" && reducedAccuracy ? "denied" : status
++    let result = ["location": preciseStatus, "coarseLocation": status]
+ 
+     invoke.resolve(result)
+   }
+ 
++  private var reducedAccuracy: Bool {
++    if #available(iOS 14, *) {
++      return locationManager.accuracyAuthorization == .reducedAccuracy
++    }
++    return false
++  }
++
+   @objc override public func requestPermissions(_ invoke: Invoke) {
+     if CLLocationManager.locationServicesEnabled() {
+       // TODO: Use the authorizationStatus instance property with locationManagerDidChangeAuthorization(_:) instead.
+       if CLLocationManager.authorizationStatus() == .notDetermined {
+-        self.permissionRequests.append(invoke)
+-
+         DispatchQueue.main.async {
++          self.permissionRequests.append(invoke)
+           self.locationManager.requestWhenInUseAuthorization()
+         }
+       } else {
+         checkPermissions(invoke)
+       }
+     } else {
+-      invoke.reject("Location services are not enabled.")
++      invoke.reject("Location services are not enabled.", code: "disabled")
+     }
+   }
+ 
+@@ -144,12 +160,17 @@ class GeolocationPlugin: Plugin, CLLocationManagerDelegate {
+   public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+     Logger.error(error)
+ 
+-    let requests = self.positionRequests + self.permissionRequests
+-    self.positionRequests.removeAll()
+-    self.permissionRequests.removeAll()
++    if (error as? CLError)?.code == .locationUnknown {
++      schedulePositionRetry()
++    } else {
++      let code = failureCode(error)
++      let requests = self.positionRequests + self.permissionRequests
++      self.positionRequests.removeAll()
++      self.permissionRequests.removeAll()
+ 
+-    for request in requests {
+-      request.reject(error.localizedDescription)
++      for request in requests {
++        request.reject(error.localizedDescription, code: code)
++      }
+     }
+ 
+     for channel in self.watcherChannels {
+@@ -164,8 +185,11 @@ class GeolocationPlugin: Plugin, CLLocationManagerDelegate {
+   public func locationManager(
+     _ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]
+   ) {
++    let requests = self.positionRequests
++    self.positionRequests.removeAll()
++
+     // Respond to all getCurrentPosition() calls.
+-    for request in self.positionRequests {
++    for request in requests {
+       // The capacitor plugin uses locations.first but .last should be the most current one
+       // and i don't see a reason to use old locations
+       if let location = locations.last {
+@@ -220,6 +244,29 @@ class GeolocationPlugin: Plugin, CLLocationManagerDelegate {
+   // Internal/Helper methods
+   //
+ 
++  private func schedulePositionRetry() {
++    guard !self.positionRequests.isEmpty, !self.isPositionRetryScheduled else { return }
++    self.isPositionRetryScheduled = true
++    DispatchQueue.main.asyncAfter(deadline: .now() + self.positionRetryDelay) {
++      self.isPositionRetryScheduled = false
++      if !self.positionRequests.isEmpty {
++        self.locationManager.requestLocation()
++      }
++    }
++  }
++
++  private func expirePositionRequest(_ invoke: Invoke) {
++    guard let index = self.positionRequests.firstIndex(where: { $0 === invoke }) else { return }
++    self.positionRequests.remove(at: index)
++    invoke.reject("Timed out waiting for a location fix.", code: "timeout")
++  }
++
++  private func failureCode(_ error: Error) -> String {
++    guard (error as? CLError)?.code == .denied else { return "failed" }
++    let restricted = CLLocationManager.authorizationStatus() == .restricted
++    return !CLLocationManager.locationServicesEnabled() || restricted ? "disabled" : "denied"
++  }
++
+   // TODO: Why is this pub in capacitor
+   private func stopUpdating() {
+     self.locationManager.stopUpdatingLocation()

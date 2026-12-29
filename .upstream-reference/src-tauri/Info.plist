@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>fr</string>
+		<string>ru</string>
+	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Open Grind uses your microphone to record voice messages you send in a chat.</string>
+</dict>
+</plist>
