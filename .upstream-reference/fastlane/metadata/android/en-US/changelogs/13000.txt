@@ -1,0 +1,9 @@
+- Browse now sorts profiles by distance
+- Fixed Honduras bypass
+- Added an explanation for locked profiles
+- Fixed messages missed right after returning to the app
+- Fixed refused messages failing again on retry
+- Fixed expiring photos using up two views
+- Fixed the real app icon showing on grouped notifications with a discreet icon
+
+Full changelog: https://s.opengrind.org/changelogs/v0.1.0-rc.3

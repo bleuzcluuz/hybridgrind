@@ -1,0 +1,49 @@
+{
+	"catalogs": {
+		"en": {
+			"PUSH_FALLBACK": "New notification",
+			"push_body_album": "Shared their album",
+			"push_body_album_reaction": "Reacted to your album",
+			"push_body_audio": "Sent you an audio message",
+			"push_body_expiring_image": "Sent you an expiring image",
+			"push_body_gaymoji": "Sent you a Gaymoji",
+			"push_body_gif": "Sent you a GIF",
+			"push_body_location": "Sent you their location",
+			"push_body_message": "Sent you a message",
+			"push_body_picture": "Sent you a picture",
+			"push_body_tap": "Tapped you",
+			"push_body_video": "Sent you a video",
+			"push_someone": "Someone"
+		},
+		"fr": {
+			"PUSH_FALLBACK": "Nouvelle notification",
+			"push_body_album": "A partagé son album",
+			"push_body_album_reaction": "A réagi à votre album",
+			"push_body_audio": "Vous a envoyé un message vocal",
+			"push_body_expiring_image": "Vous a envoyé une photo éphémère",
+			"push_body_gaymoji": "Vous a envoyé un Gaymoji",
+			"push_body_gif": "Vous a envoyé un GIF",
+			"push_body_location": "Vous a envoyé sa position",
+			"push_body_message": "Vous a envoyé un message",
+			"push_body_picture": "Vous a envoyé une photo",
+			"push_body_tap": "Vous a envoyé un tap",
+			"push_body_video": "Vous a envoyé une vidéo",
+			"push_someone": "Quelqu’un"
+		},
+		"ru": {
+			"PUSH_FALLBACK": "Новое уведомление",
+			"push_body_album": "Поделился альбомом",
+			"push_body_album_reaction": "Оценил ваш альбом",
+			"push_body_audio": "Отправил вам аудиосообщение",
+			"push_body_expiring_image": "Отправил вам самоуничтожающееся фото",
+			"push_body_gaymoji": "Отправил вам Gaymoji",
+			"push_body_gif": "Отправил вам GIF",
+			"push_body_location": "Отправил вам свое местоположение",
+			"push_body_message": "Отправил вам сообщение",
+			"push_body_picture": "Отправил вам фото",
+			"push_body_tap": "Тапнул вас",
+			"push_body_video": "Отправил вам видео",
+			"push_someone": "Некто"
+		}
+	}
+}

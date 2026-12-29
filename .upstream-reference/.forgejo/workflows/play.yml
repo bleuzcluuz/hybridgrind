@@ -1,0 +1,142 @@
+name: play
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: >-
+          Release tag to build the Google Play app bundle for; leave empty to
+          build the dispatched commit as a test build
+        type: string
+      provider:
+        description: x86_64 builders to compare
+        type: choice
+        default: all
+        options: [all, vultr, hetzner]
+      allow_dev:
+        description: allow a -dev version (test build, never release the artifact)
+        type: boolean
+        default: false
+      version_code:
+        description: replace the version code (test build, never release the artifact)
+        type: string
+
+concurrency:
+  group: open-grind-play
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ forgejo.event.inputs.tag || forgejo.event.release.tag_name }}
+  BOXES: >-
+    ${{ (!forgejo.event.inputs.provider || forgejo.event.inputs.provider == 'all')
+    && '["vultr","hetzner"]'
+    || format('["{0}"]', forgejo.event.inputs.provider) }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: >-
+          ${{ fromJson((!forgejo.event.inputs.provider || forgejo.event.inputs.provider == 'all')
+          && '["vultr","hetzner"]'
+          || format('["{0}"]', forgejo.event.inputs.provider)) }}
+    runs-on: ["debian", "8c16g", "${{ matrix.provider }}"]
+    timeout-minutes: 55
+    env:
+      BUILD_ROOT: /work-play
+      HOME: /root
+      CARGO_HOME: /root/.cargo
+      OPEN_GRIND_GRADLE_USER_HOME: /root/.gradle-opengrind-play
+      TZ: UTC
+      LC_ALL: C
+    steps:
+      - name: Checkout
+        run: |
+          : "${BUILD_ROOT:?}"
+          rm -rf "$BUILD_ROOT"
+          mkdir -p "$BUILD_ROOT"
+          cd "$BUILD_ROOT"
+          git init -q .
+          git remote add origin "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git"
+          if [ -n "${TAG:-}" ]; then ref="refs/tags/$TAG"; else ref="$FORGEJO_SHA"; fi
+          git fetch -q --depth 1 origin "$ref"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive
+      - name: Replace the version code
+        env:
+          VERSION_CODE: ${{ forgejo.event.inputs.version_code }}
+        run: |
+          [ -n "${VERSION_CODE:-}" ] || exit 0
+          case "$VERSION_CODE" in *[!0-9]*) echo "version_code must be a number" >&2; exit 1 ;; esac
+          cd "${BUILD_ROOT:?}"
+          sed -i "s/\"versionCode\": [0-9]*/\"versionCode\": $VERSION_CODE/" src-tauri/tauri.conf.json
+          grep -Fq "\"versionCode\": $VERSION_CODE" src-tauri/tauri.conf.json
+          echo "building version code $VERSION_CODE, this artifact must never be released"
+      - name: Check the version
+        env:
+          ALLOW_DEV: ${{ forgejo.event.inputs.allow_dev }}
+        run: cd "${BUILD_ROOT:?}" && sh ci/check-release-version.sh
+      - name: Set up the build environment
+        run: cd "${BUILD_ROOT:?}" && sh ci/setup-build.sh nix
+      - name: Build
+        run: cd "${BUILD_ROOT:?}" && OPEN_GRIND_STORE=play nix run .#build-android -- aab
+      - name: Collect the app bundle
+        run: |
+          : "${BUILD_ROOT:?}"
+          bundles=("$BUILD_ROOT"/src-tauri/gen/android/app/build/outputs/bundle/universalRelease/*.aab)
+          [ ${#bundles[@]} -eq 1 ]
+          mkdir -p out
+          cp "${bundles[0]}" out/
+      - name: Check the app bundle cannot install packages
+        run: |
+          : "${BUILD_ROOT:?}"
+          bundle=("$PWD"/out/*.aab)
+          extracted=$(mktemp -d)
+          permissions=$(cd "$BUILD_ROOT" && nix develop .#android --command sh -euc '
+            cd "$1"
+            jar xf "$2" base/manifest/AndroidManifest.xml
+            jar cfM manifest.apk -C base/manifest AndroidManifest.xml
+            aapt2 dump permissions manifest.apk
+          ' sh "$extracted" "${bundle[0]}")
+          if ! grep -Fxq "uses-permission: name='android.permission.INTERNET'" <<< "$permissions"; then
+            echo "aapt2 listed no INTERNET permission, so it did not read the bundle manifest:" >&2
+            echo "$permissions" >&2
+            exit 1
+          fi
+          if grep -F REQUEST_INSTALL_PACKAGES <<< "$permissions"; then
+            echo "the Play bundle must not request REQUEST_INSTALL_PACKAGES" >&2
+            exit 1
+          fi
+      - name: Upload
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4
+        with:
+          name: open-grind-unsigned-play-${{ matrix.provider }}
+          path: out/
+          retention-days: 2
+
+  compare:
+    needs: build
+    runs-on: ["toolchain", "4c8g", "hetzner"]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        run: |
+          git init -q .
+          git remote add origin "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git"
+          if [ -n "${TAG:-}" ]; then ref="refs/tags/$TAG"; else ref="$FORGEJO_SHA"; fi
+          git fetch -q --depth 1 origin "$ref"
+          git checkout -q FETCH_HEAD
+      - name: Download the app bundles
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4
+        with:
+          path: dl
+      - name: Compare
+        run: bun ci/verify.ts dl verified
+      - name: Publish verified artifact
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4
+        with:
+          name: open-grind-unsigned-play
+          path: verified/

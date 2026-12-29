@@ -1,0 +1,9 @@
+- Explorer trie désormais les profils par distance
+- Correction du contournement via le Honduras
+- Explication ajoutée pour les profils verrouillés
+- Correction des messages manqués au retour dans l’application
+- Correction du renvoi des messages refusés par Grindr
+- Correction des photos éphémères qui utilisaient deux vues
+- Correction de la vraie icône visible sur les notifications groupées avec une icône discrète
+
+Tous les changements : https://s.opengrind.org/changelogs/v0.1.0-rc.3
